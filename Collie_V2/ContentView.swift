@@ -319,7 +319,7 @@ struct ContentView: View {
                     case 5:
                         ResultView(appData: appData)
                     case 6:
-                        ComparisonSummaryView(appData: appData, currentPage: $currentPage)
+                        AdmissionChancesView(appData: appData, currentPage: $currentPage)
                     case 7:
                         GPTChatView(appData: appData, currentPage: $currentPage)
                     default:

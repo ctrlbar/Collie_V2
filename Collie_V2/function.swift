@@ -18,15 +18,16 @@ class AppData: ObservableObject {
 
         URLSession.shared.dataTask(with: url) { data, response, error in
             if let data = data,
-               let decoded = try? JSONDecoder().decode([String: String].self, from: data) {
+               let decoded = try? JSONDecoder().decode([String].self, from: data) {
                 DispatchQueue.main.async {
-                    self.allColleges = decoded.keys.sorted()
+                    self.allColleges = decoded.sorted()
                 }
+            } else {
+                print("Failed to decode colleges list")
             }
         }.resume()
     }
 
-    
     /// Validates if all selected stats have valid inputs.
     var statsInputAreValid: Bool {
         for stat in selectedStats {
@@ -50,7 +51,7 @@ class AppData: ObservableObject {
         }
         return true
     }
-    
+
     var hasEnteredExtracurriculars: Bool {
         !extracurriculars.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
         !honors.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
@@ -58,9 +59,10 @@ class AppData: ObservableObject {
     }
 }
 
-// Sends user stats and college to backend, returns just the message string.
+// MARK: - Networking functions
+
 func sendStatsToBackend(college: String, userStats: [String: String], completion: @escaping (String) -> Void) {
-    guard let url = URL(string:  "https://collie-1f3f565ee1dd.herokuapp.com/analyze/stats") else {
+    guard let url = URL(string: "https://collie-1f3f565ee1dd.herokuapp.com/analyze/stats") else {
         print("Invalid URL")
         return
     }
@@ -99,11 +101,8 @@ func sendStatsToBackend(college: String, userStats: [String: String], completion
     }.resume()
 }
 
-
-
-// Fetches full JSON response from backend (for detailed comparison data)
 func fetchComparisonData(college: String, userStats: [String: String], completion: @escaping ([String: Any]?) -> Void) {
-    guard let url = URL(string:  "https://collie-1f3f565ee1dd.herokuapp.com/analyze/stats") else {
+    guard let url = URL(string: "https://collie-1f3f565ee1dd.herokuapp.com/analyze/stats") else {
         print("Invalid URL")
         completion(nil)
         return
@@ -175,7 +174,7 @@ func fetchImprovementAdvice(
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     request.httpBody = try? JSONSerialization.data(withJSONObject: payload)
 
-    URLSession.shared.dataTask(with: request) { data, response, error in
+    URLSession.shared.dataTask(with: request) { data, _, error in
         guard let data = data, error == nil else {
             completion("Failed to connect to server.")
             return
@@ -190,9 +189,28 @@ func fetchImprovementAdvice(
     }.resume()
 }
 
-struct GPTSummaryResponse: Decodable {
-    let categoryRatings: [CategoryRating]
+// MARK: - Models
+
+struct CategoryRating: Identifiable, Codable, Equatable {
+    let id: UUID = UUID() // Generate locally, don't decode
+    let title: String
+    let score: Double
+    let explanation: String
+
+    enum CodingKeys: String, CodingKey {
+        case title, score, explanation
+    }
+
+    static func == (lhs: CategoryRating, rhs: CategoryRating) -> Bool {
+        lhs.id == rhs.id
+    }
+}
+
+struct GPTSummaryResponse: Codable {
     let college: String
+    let categoryRatings: [CategoryRating]
+    let overallScore: Double
+    let overallExplanation: String
 }
 
 func fetchRealGPTSummary(
@@ -204,7 +222,7 @@ func fetchRealGPTSummary(
     averageGPA: Double?,
     admissionRate: Double?,
     major: String?,
-    completion: @escaping (Result<[CategoryRating], Error>) -> Void
+    completion: @escaping (Result<GPTSummaryResponse, Error>) -> Void
 ) {
     guard let url = URL(string: "https://collie-1f3f565ee1dd.herokuapp.com/api/gpt-summary") else {
         completion(.failure(NSError(domain: "", code: -1, userInfo: [NSLocalizedDescriptionKey: "Invalid URL"])))
@@ -251,18 +269,10 @@ func fetchRealGPTSummary(
 
         do {
             let decodedResponse = try JSONDecoder().decode(GPTSummaryResponse.self, from: data)
-            completion(.success(decodedResponse.categoryRatings))
+            completion(.success(decodedResponse))
         } catch {
             print("Decoding error:", error)
             completion(.failure(error))
         }
     }.resume()
-}
-
-
-struct CategoryRating: Identifiable, Decodable {
-    let id = UUID()
-    let title: String
-    let score: Double // 0 to 100
-    let explanation: String
 }
