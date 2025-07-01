@@ -1,0 +1,268 @@
+import Foundation
+
+class AppData: ObservableObject {
+    @Published var selectedUniversity: String? = nil
+    @Published var selectedStats: Set<String> = []
+    @Published var userStats: [String: String] = [:]
+    @Published var extracurriculars: String = ""
+    @Published var honors: String = ""
+    @Published var clubs: String = ""
+    @Published var resultMessage: String? = nil  // Holds GPT summary
+    @Published var selectedCategory: String? = nil
+    @Published var selectedMajor: String? = nil
+    @Published var gptSummary: String?
+    @Published var allColleges: [String] = []
+
+    func fetchAllColleges() {
+        guard let url = URL(string: "https://collie-1f3f565ee1dd.herokuapp.com/all-colleges") else { return }
+
+        URLSession.shared.dataTask(with: url) { data, response, error in
+            if let data = data,
+               let decoded = try? JSONDecoder().decode([String: String].self, from: data) {
+                DispatchQueue.main.async {
+                    self.allColleges = decoded.keys.sorted()
+                }
+            }
+        }.resume()
+    }
+
+    
+    /// Validates if all selected stats have valid inputs.
+    var statsInputAreValid: Bool {
+        for stat in selectedStats {
+            guard let value = userStats[stat], !value.isEmpty else { return false }
+            switch stat {
+            case "GPA":
+                if let doubleValue = Double(value) {
+                    if doubleValue < 0 || doubleValue > 4.0 { return false } // Only accept unweighted GPA
+                }
+            case "APS":
+                guard let intValue = Int(value), intValue >= 0, intValue <= 20 else { return false }
+            case "SAT Score":
+                guard let intValue = Int(value), intValue >= 0, intValue <= 1600 else { return false }
+            case "ACT Score":
+                guard let intValue = Int(value), intValue >= 0, intValue <= 36 else { return false }
+            case "Class Rank":
+                guard let intValue = Int(value), intValue >= 1 else { return false }
+            default:
+                break
+            }
+        }
+        return true
+    }
+    
+    var hasEnteredExtracurriculars: Bool {
+        !extracurriculars.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+        !honors.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+        !clubs.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+}
+
+// Sends user stats and college to backend, returns just the message string.
+func sendStatsToBackend(college: String, userStats: [String: String], completion: @escaping (String) -> Void) {
+    guard let url = URL(string:  "https://collie-1f3f565ee1dd.herokuapp.com/analyze/stats") else {
+        print("Invalid URL")
+        return
+    }
+    let payload: [String: Any] = [
+        "college": college,
+        "user_stats": userStats
+    ]
+    var request = URLRequest(url: url)
+    request.httpMethod = "POST"
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    do {
+        request.httpBody = try JSONSerialization.data(withJSONObject: payload)
+    } catch {
+        print("Error serializing JSON: \(error)")
+        return
+    }
+    URLSession.shared.dataTask(with: request) { data, _, error in
+        if let error = error {
+            print("Request error:", error)
+            return
+        }
+        guard let data = data else {
+            print("No data received")
+            return
+        }
+        do {
+            if let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                let message = json["message"] as? String ?? "No message"
+                completion(message)
+            } else {
+                print("Invalid response format")
+            }
+        } catch {
+            print("Failed to decode response:", error)
+        }
+    }.resume()
+}
+
+
+
+// Fetches full JSON response from backend (for detailed comparison data)
+func fetchComparisonData(college: String, userStats: [String: String], completion: @escaping ([String: Any]?) -> Void) {
+    guard let url = URL(string:  "https://collie-1f3f565ee1dd.herokuapp.com/analyze/stats") else {
+        print("Invalid URL")
+        completion(nil)
+        return
+    }
+    let payload: [String: Any] = [
+        "college": college,
+        "user_stats": userStats
+    ]
+    var request = URLRequest(url: url)
+    request.httpMethod = "POST"
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    do {
+        request.httpBody = try JSONSerialization.data(withJSONObject: payload)
+    } catch {
+        print("Error serializing JSON:", error)
+        completion(nil)
+        return
+    }
+    URLSession.shared.dataTask(with: request) { data, _, error in
+        if let error = error {
+            print("Request error:", error)
+            completion(nil)
+            return
+        }
+        guard let data = data else {
+            print("No data received")
+            completion(nil)
+            return
+        }
+        do {
+            if let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                completion(json)
+            } else {
+                print("Invalid response format")
+                completion(nil)
+            }
+        } catch {
+            print("Failed to decode response:", error)
+            completion(nil)
+        }
+    }.resume()
+}
+
+func fetchImprovementAdvice(
+    college: String,
+    message: String,
+    userStats: [String: String],
+    extracurriculars: String,
+    honors: String,
+    clubs: String,
+    completion: @escaping (String) -> Void
+) {
+    guard let url = URL(string: "https://collie-1f3f565ee1dd.herokuapp.com/api/gpt-summary") else {
+        completion("Invalid server URL")
+        return
+    }
+
+    let payload: [String: Any] = [
+        "college": college,
+        "user_stats": userStats,
+        "extracurriculars": extracurriculars,
+        "honors": honors,
+        "clubs": clubs,
+        "major": "N/A"
+    ]
+
+    var request = URLRequest(url: url)
+    request.httpMethod = "POST"
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.httpBody = try? JSONSerialization.data(withJSONObject: payload)
+
+    URLSession.shared.dataTask(with: request) { data, response, error in
+        guard let data = data, error == nil else {
+            completion("Failed to connect to server.")
+            return
+        }
+
+        if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let summary = json["summary"] as? String {
+            completion(summary)
+        } else {
+            completion("Unexpected response from server.")
+        }
+    }.resume()
+}
+
+struct GPTSummaryResponse: Decodable {
+    let categoryRatings: [CategoryRating]
+    let college: String
+}
+
+func fetchRealGPTSummary(
+    college: String,
+    userStats: [String: String],
+    extracurriculars: String,
+    honors: String,
+    clubs: String,
+    averageGPA: Double?,
+    admissionRate: Double?,
+    major: String?,
+    completion: @escaping (Result<[CategoryRating], Error>) -> Void
+) {
+    guard let url = URL(string: "https://collie-1f3f565ee1dd.herokuapp.com/api/gpt-summary") else {
+        completion(.failure(NSError(domain: "", code: -1, userInfo: [NSLocalizedDescriptionKey: "Invalid URL"])))
+        return
+    }
+
+    let payload: [String: Any?] = [
+        "college": college,
+        "user_stats": userStats,
+        "extracurriculars": extracurriculars,
+        "honors": honors,
+        "clubs": clubs,
+        "average_gpa": averageGPA,
+        "admission_rate": admissionRate,
+        "major": major ?? "N/A"
+    ]
+
+    var request = URLRequest(url: url)
+    request.httpMethod = "POST"
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+
+    do {
+        request.httpBody = try JSONSerialization.data(withJSONObject: payload.compactMapValues { $0 }, options: [])
+    } catch {
+        completion(.failure(error))
+        return
+    }
+
+    URLSession.shared.dataTask(with: request) { data, _, error in
+        if let error = error {
+            completion(.failure(error))
+            return
+        }
+
+        guard let data = data else {
+            completion(.failure(NSError(domain: "", code: -1, userInfo: [NSLocalizedDescriptionKey: "No data received"])))
+            return
+        }
+
+        if let jsonString = String(data: data, encoding: .utf8) {
+            print("Raw JSON response from backend:")
+            print(jsonString)
+        }
+
+        do {
+            let decodedResponse = try JSONDecoder().decode(GPTSummaryResponse.self, from: data)
+            completion(.success(decodedResponse.categoryRatings))
+        } catch {
+            print("Decoding error:", error)
+            completion(.failure(error))
+        }
+    }.resume()
+}
+
+
+struct CategoryRating: Identifiable, Decodable {
+    let id = UUID()
+    let title: String
+    let score: Double // 0 to 100
+    let explanation: String
+}
