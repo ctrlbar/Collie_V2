@@ -21,7 +21,7 @@ struct UniversitySelectView: View {
 
     var body: some View {
         VStack {
-            Text("Select Your University")
+            Text("Select Your Target University")
                 .font(.title2)
                 .bold()
                 .padding(.top)

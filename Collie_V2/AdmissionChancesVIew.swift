@@ -1,4 +1,5 @@
 import SwiftUI
+import StoreKit
 
 struct AdmissionChancesView: View {
     @ObservedObject var appData: AppData
@@ -12,7 +13,6 @@ struct AdmissionChancesView: View {
     @State private var overallScore: Double = 0
     @State private var categoryRatings: [CategoryRating] = []
     @State private var overallExplanation: String?
-    
     @State private var animateIn = false
 
     var cleanedCollegeName: String {
@@ -26,7 +26,7 @@ struct AdmissionChancesView: View {
         let normalized = score / 100
         return Color(red: 1 - normalized, green: normalized, blue: 0)
     }
-
+    
     var body: some View {
         VStack(spacing: 16) {
             // Header
@@ -39,8 +39,13 @@ struct AdmissionChancesView: View {
             .padding(.horizontal)
 
             if isLoading {
-                ProgressView("Calculating admission chances...")
-                    .padding(.top)
+                VStack {
+                    Spacer()
+                    ProgressView("Calculating admission chances...")
+                        .padding()
+                    Spacer()
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let error = gptError {
                 Text("Error: \(error)")
                     .foregroundColor(.red)
@@ -180,6 +185,7 @@ struct AdmissionChancesView: View {
         .alert(isPresented: $showingAlert) {
             Alert(title: Text("Explanation"), message: Text(alertText ?? ""), dismissButton: .default(Text("OK")))
         }
+
         .onAppear {
             animateIn = true
             generateGPTRatings()
@@ -217,6 +223,14 @@ struct AdmissionChancesView: View {
                 case .failure(let error):
                     self.gptError = "GPT Error: \(error.localizedDescription)"
                 }
+                if !appData.hasRated {
+                    appData.hasRated = true
+                    if let windowScene = UIApplication.shared.connectedScenes
+                        .first(where: { $0.activationState == .foregroundActive }) as? UIWindowScene {
+                        AppStore.requestReview(in: windowScene)
+                    }
+                }
+
             }
         }
     }

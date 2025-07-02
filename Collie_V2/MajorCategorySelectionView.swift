@@ -25,8 +25,9 @@ struct MajorCategorySelectionView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Select Your Major Category")
+                Text("Select Your Major")
                     .font(.title2)
+                    .bold()
                     .padding(.bottom, 8)
                 
                 ForEach(categories, id: \.self) { category in

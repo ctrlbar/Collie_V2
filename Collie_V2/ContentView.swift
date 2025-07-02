@@ -29,7 +29,7 @@ struct ResultView: View {
                     Button(action: {
                         NotificationCenter.default.post(name: .goToComparisonSummary, object: nil)
                     }) {
-                        Text("See Summary Comparison")
+                        Text("See Results")
                             .font(.headline)
                             .padding()
                             .frame(maxWidth: .infinity)
@@ -131,6 +131,7 @@ struct StatSelectionView: View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Select Academic Stats")
                 .font(.title2)
+                .bold()
                 .foregroundColor(Color.primary)
 
             ForEach(statOptions, id: \.0) { stat in

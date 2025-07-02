@@ -12,6 +12,17 @@ class AppData: ObservableObject {
     @Published var selectedMajor: String? = nil
     @Published var gptSummary: String?
     @Published var allColleges: [String] = []
+    @Published var hasRated: Bool {
+        didSet {
+            UserDefaults.standard.set(hasRated, forKey: "hasRated")
+        }
+        
+    }
+
+    init() {
+        self.hasRated = UserDefaults.standard.bool(forKey: "hasRated")
+    }
+
 
     func fetchAllColleges() {
         guard let url = URL(string: "https://collie-1f3f565ee1dd.herokuapp.com/all-colleges") else { return }
