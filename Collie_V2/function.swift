@@ -12,15 +12,55 @@ class AppData: ObservableObject {
     @Published var selectedMajor: String? = nil
     @Published var gptSummary: String?
     @Published var allColleges: [String] = []
+    @Published var currentSavedReport: SavedReport? = nil
     @Published var hasRated: Bool {
         didSet {
             UserDefaults.standard.set(hasRated, forKey: "hasRated")
         }
         
     }
+    @Published var savedReports: [SavedReport] = [] {
+        didSet {
+            saveReportsToUserDefaults()
+        }
+    }
+        
+    func saveReport(university: String, major: String, summary: GPTSummaryResponse) {
+            let report = SavedReport(
+                timestamp: Date(),
+                university: university,
+                major: major,
+                overallScore: summary.overallScore,
+                overallExplanation: summary.overallExplanation,
+                categoryRatings: summary.categoryRatings
+            )
+            savedReports.insert(report, at: 0)
+            saveReportsToUserDefaults()
+        }
+    
 
     init() {
         self.hasRated = UserDefaults.standard.bool(forKey: "hasRated")
+        loadReportsFromUserDefaults()
+    }
+    
+    func saveReportsToUserDefaults() {
+        do {
+            let data = try JSONEncoder().encode(savedReports)
+            UserDefaults.standard.set(data, forKey: "savedReports")
+        } catch {
+            print("Failed to save reports: \(error)")
+        }
+    }
+    
+    func loadReportsFromUserDefaults() {
+        guard let data = UserDefaults.standard.data(forKey: "savedReports") else { return }
+        do {
+            let reports = try JSONDecoder().decode([SavedReport].self, from: data)
+            self.savedReports = reports
+        } catch {
+            print("Failed to load reports: \(error)")
+        }
     }
 
 
@@ -164,6 +204,7 @@ func fetchImprovementAdvice(
     extracurriculars: String,
     honors: String,
     clubs: String,
+    major: String?,
     completion: @escaping (String) -> Void
 ) {
     guard let url = URL(string: "https://collie-1f3f565ee1dd.herokuapp.com/api/gpt-summary") else {
@@ -177,7 +218,7 @@ func fetchImprovementAdvice(
         "extracurriculars": extracurriculars,
         "honors": honors,
         "clubs": clubs,
-        "major": "N/A"
+        "major": major ?? "N/A"  // <-- pass real major here
     ]
 
     var request = URLRequest(url: url)

@@ -4,54 +4,10 @@ struct CollieLogoView: View {
     var size: CGFloat = 70
     
     var body: some View {
-        Image("collie_logo")
+        Image("collielogov2")
             .resizable()
             .aspectRatio(contentMode: .fit)
             .frame(width: size, height: size)
-    }
-}
-
-struct ResultView: View {
-    @ObservedObject var appData: AppData
-    @State private var isLoading = true
-
-    var body: some View {
-        VStack(spacing: 20) {
-            if isLoading {
-                ProgressView("Analyzing...")
-                    .onAppear {
-                        sendStatsToBackend(college: appData.selectedUniversity ?? "", userStats: appData.userStats) { response in
-                            DispatchQueue.main.async {
-                                appData.resultMessage = response
-                                isLoading = false
-                            }
-                        }
-                    }
-            } else {
-                VStack(spacing: 20) {
-                    Text("Results")
-                        .font(.title)
-                        .bold()
-                    Text(appData.resultMessage ?? "No message received.")
-                        .font(.body)
-                        .multilineTextAlignment(.center)
-                        .padding()
-
-                    Button(action: {
-                        NotificationCenter.default.post(name: .goToComparisonSummary, object: nil)
-                    }) {
-                        Text("See Results")
-                            .font(.headline)
-                            .padding()
-                            .frame(maxWidth: .infinity)
-                            .background(Color.blue)
-                            .foregroundColor(.white)
-                            .cornerRadius(12)
-                    }
-                }
-            }
-        }
-        .padding()
     }
 }
 
@@ -70,7 +26,7 @@ struct WelcomeView: View {
 
                 if showMain {
                     VStack(spacing: 24) {
-                        Image("collie_logo")
+                        Image("collielogov2")
                             .resizable()
                             .scaledToFit()
                             .frame(width: 160, height: 160)
@@ -81,7 +37,7 @@ struct WelcomeView: View {
                                 .font(.system(size: 36, weight: .bold))
                                 .foregroundColor(.primary)
 
-                            Text("Your personal admissions advisor")
+                            Text("Helping you get into your dream college")
                                 .font(.system(size: 18, weight: .regular))
                                 .foregroundColor(.secondary)
                                 .multilineTextAlignment(.center)
@@ -101,6 +57,21 @@ struct WelcomeView: View {
                                 .foregroundColor(.white)
                                 .cornerRadius(14)
                         }
+                        
+                        Button(action: {
+                                withAnimation {
+                                    currentPage = 9  // We'll use 9 for Saved Reports screen
+                                }
+                            }) {
+                                Text("View Saved Reports")
+                                    .font(.system(size: 18, weight: .semibold))
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 14)
+                                    .background(Color.gray.opacity(0.2))
+                                    .foregroundColor(.primary)
+                                    .cornerRadius(14)
+                            }
+                        
                         .frame(maxWidth: 320)
                         .shadow(color: Color.blue.opacity(0.4), radius: 10, x: 0, y: 4)
                     }
@@ -356,6 +327,10 @@ struct ContentView: View {
                         AdmissionChancesView(appData: appData, currentPage: $currentPage)
                     case 7:
                         GPTChatView(appData: appData, currentPage: $currentPage)
+                    case 9:
+                        SavedReportsListView(appData: appData, currentPage: $currentPage)
+                    case 10:
+                        SavedReportDetailView(appData: appData, currentPage: $currentPage)
                     default:
                         Text("Done")
                             .foregroundColor(Color.primary)
@@ -364,7 +339,7 @@ struct ContentView: View {
                 .frame(maxHeight: .infinity)
 
                 // Navigation Buttons
-                if currentPage != 0 && currentPage != 5 && currentPage != 6 {
+                if currentPage != 0 && currentPage != 5 && currentPage != 6 && currentPage != 9 {
                     HStack(spacing: 12) {
                         if currentPage > 0 {
                             Button(action: { withAnimation { currentPage -= 1 } }) {

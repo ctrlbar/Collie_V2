@@ -64,6 +64,7 @@ struct MajorCategorySelectionView: View {
                                 ForEach(majorsByCategory[category] ?? [], id: \.self) { major in
                                     Button(action: {
                                         selectedMajor = major
+                                        print("major selected: " , major)
                                     }) {
                                         HStack {
                                             Text(major)

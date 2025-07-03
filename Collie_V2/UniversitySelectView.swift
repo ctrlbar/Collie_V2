@@ -13,19 +13,26 @@ struct UniversitySelectView: View {
             return appData.allColleges.filter { $0.localizedCaseInsensitiveContains(searchText) }
         }
     }
-    
+
     // Helper function to remove parentheses and contents
     func collegeNameWithoutParentheses(from fullName: String) -> String {
         return fullName.components(separatedBy: " (").first ?? fullName
     }
 
     var body: some View {
-        VStack {
+        VStack(spacing: 16) {
             Text("Select Your Target University")
                 .font(.title2)
                 .bold()
-                .padding(.top)
 
+            // Search bar below top bar
+            TextField("Search for a university", text: $searchText)
+                .padding(12)
+                .background(Color(.systemGray6))
+                .cornerRadius(10)
+                .padding(.horizontal)
+
+            // College list
             List(filteredColleges, id: \.self) { college in
                 HStack {
                     Text(collegeNameWithoutParentheses(from: college).capitalized)
@@ -38,11 +45,12 @@ struct UniversitySelectView: View {
                 .contentShape(Rectangle())
                 .onTapGesture {
                     appData.selectedUniversity = college
-                    currentPage += 1  // Move to next page
+
                 }
             }
-            .searchable(text: $searchText)
+            .listStyle(.plain)
         }
+        .padding(.top, 8)
         .onAppear {
             if appData.allColleges.isEmpty {
                 appData.fetchAllColleges()
