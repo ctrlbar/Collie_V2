@@ -28,16 +28,16 @@ struct AdmissionChancesView: View {
     }
     
     var body: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: 12) { // reduced from 16
             // Header
             VStack(alignment: .leading, spacing: 4) {
                 Text("Admission Summary")
-                    .font(.largeTitle)
+                    .font(.title2)
                     .bold()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal)
-
+            .padding(.horizontal, 12) // reduced padding
+            
             if isLoading {
                 VStack {
                     Spacer()
@@ -54,8 +54,8 @@ struct AdmissionChancesView: View {
             } else {
                 ScrollView {
                     VStack(spacing: 24) {
-                        // Overall Score
-                        VStack(alignment: .leading, spacing: 12) {
+                        // Overall Score Card
+                        VStack(alignment: .leading, spacing: 8) { // reduced spacing
                             HStack(spacing: 8) {
                                 Image(systemName: "graduationcap.fill")
                                     .foregroundColor(.white)
@@ -64,10 +64,10 @@ struct AdmissionChancesView: View {
                                     .clipShape(Circle())
 
                                 Text("Target College: \(cleanedCollegeName)")
-                                    .font(.title3)
+                                    .font(.headline) // smaller than title3
                                     .foregroundColor(.blue)
                             }
-
+                            
                             HStack {
                                 Spacer()
                                 Text("\(Int(overallScore))/100")
@@ -75,12 +75,12 @@ struct AdmissionChancesView: View {
                                     .bold()
                                     .foregroundColor(colorForScore(overallScore))
                             }
-
+                            
                             ProgressView(value: overallScore, total: 100)
                                 .progressViewStyle(LinearProgressViewStyle(tint: colorForScore(overallScore)))
-                                .frame(height: 20)
+                                .frame(height: 20) // unchanged
                                 .cornerRadius(10)
-
+                            
                             if let explanation = overallExplanation {
                                 Text(explanation)
                                     .font(.body)
@@ -88,16 +88,16 @@ struct AdmissionChancesView: View {
                                     .padding(.top, 4)
                             }
                         }
-                        .padding()
+                        .padding(12) // reduced padding
                         .background(Color(.systemGray6))
                         .cornerRadius(12)
                         .shadow(radius: 3)
-                        .padding(.horizontal)
-
+                        .padding(.horizontal, 12)
+                        
                         // Category Ratings
-                        VStack(alignment: .leading, spacing: 16) {
+                        VStack(alignment: .leading, spacing: 8) { // reduced spacing
                             Text("Category Breakdown")
-                                .font(.title3)
+                                .font(.headline) // smaller than title3
                                 .bold()
                                 .padding(.bottom, 4)
 
@@ -119,16 +119,16 @@ struct AdmissionChancesView: View {
 
                                     ProgressView(value: category.score, total: 100)
                                         .progressViewStyle(LinearProgressViewStyle(tint: colorForScore(category.score)))
-                                        .frame(height: 12)
+                                        .frame(height: 12) // unchanged
                                         .cornerRadius(6)
                                 }
                             }
                         }
-                        .padding()
+                        .padding(12) // reduced padding
                         .background(Color(.systemGray6))
                         .cornerRadius(12)
                         .shadow(radius: 3)
-                        .padding(.horizontal)
+                        .padding(.horizontal, 12)
                     }
                     .padding(.top)
                 }
@@ -136,47 +136,46 @@ struct AdmissionChancesView: View {
 
             Spacer()
 
-            // ✅ Always show bottom buttons in this view
+            // Bottom buttons
             HStack(spacing: 12) {
                 Button(action: {
                     withAnimation {
-                        currentPage = 0 // Back to WelcomeView
+                        currentPage = 0
                     }
                 }) {
                     HStack(spacing: 8) {
                         Image(systemName: "house")
                         Text("Home").bold()
                     }
-                    .font(.headline)                   // uniform font
-                    .frame(maxWidth: .infinity, minHeight: 44)  // fixed min height
-                    .padding(.vertical, 8)             // uniform vertical padding
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .padding(.vertical, 8)
                     .background(Color.gray.opacity(0.2))
                     .foregroundColor(Color.primary)
                     .cornerRadius(10)
-                    .contentShape(Rectangle())         // better tappable area
+                    .contentShape(Rectangle())
                 }
 
                 Button(action: {
                     withAnimation {
-                        currentPage = 7 // Go to GPTChatView
+                        currentPage = 7
                     }
                 }) {
                     HStack(spacing: 8) {
                         Image(systemName: "message.fill")
                         Text("Ask Collie for Advice").bold()
                     }
-                    .font(.headline)                   // uniform font
-                    .frame(maxWidth: .infinity, minHeight: 44)  // fixed min height
-                    .padding(.vertical, 8)             // uniform vertical padding
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .padding(.vertical, 8)
                     .background(Color.blue)
                     .foregroundColor(.white)
                     .cornerRadius(10)
                     .contentShape(Rectangle())
                 }
             }
-            .padding(.horizontal)
-
-
+            .padding(.horizontal, 12)
+            .padding(.bottom, 8) // slightly reduced bottom padding
         }
         .opacity(animateIn ? 1 : 0)
         .offset(y: animateIn ? 0 : 20)
@@ -185,7 +184,6 @@ struct AdmissionChancesView: View {
         .alert(isPresented: $showingAlert) {
             Alert(title: Text("Explanation"), message: Text(alertText ?? ""), dismissButton: .default(Text("OK")))
         }
-
         .onAppear {
             animateIn = true
             generateGPTRatings()
@@ -230,7 +228,6 @@ struct AdmissionChancesView: View {
                         AppStore.requestReview(in: windowScene)
                     }
                 }
-
             }
         }
     }

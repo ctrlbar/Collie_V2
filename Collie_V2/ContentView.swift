@@ -1,5 +1,16 @@
 import SwiftUI
 
+struct CollieLogoView: View {
+    var size: CGFloat = 70
+    
+    var body: some View {
+        Image("collie_logo")
+            .resizable()
+            .aspectRatio(contentMode: .fit)
+            .frame(width: size, height: size)
+    }
+}
+
 struct ResultView: View {
     @ObservedObject var appData: AppData
     @State private var isLoading = true
@@ -47,68 +58,88 @@ struct ResultView: View {
 struct WelcomeView: View {
     @Binding var currentPage: Int
     @State private var showMain = false
+    @State private var logoOpacity = 0.0
 
     var body: some View {
-        VStack(spacing: 30) {
-            if showMain {
-                VStack(spacing: 20) {
-                    Image(systemName: "book.fill")
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 80, height: 80)
-                        .foregroundColor(.blue)
+        ZStack {
+            Color(.systemBackground)
+                .ignoresSafeArea()
 
-                    Text("Welcome to Collie")
-                        .font(.largeTitle)
-                        .bold()
-                        .multilineTextAlignment(.center)
-                        .foregroundColor(Color.primary)
+            VStack(spacing: 48) {
+                Spacer()
 
-                    Text("Your personal College Advisor")
-                        .font(.body)
-                        .foregroundColor(.secondary)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 30)
+                if showMain {
+                    VStack(spacing: 24) {
+                        Image("collie_logo")
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 160, height: 160)
+                            .transition(.opacity)
 
-                    Button(action: {
-                        currentPage += 1
-                    }) {
-                        Text("Get Started")
-                            .font(.title2)
-                            .bold()
-                            .padding()
-                            .frame(maxWidth: 220)
-                            .background(Color.blue)
-                            .foregroundColor(.white)
-                            .cornerRadius(15)
-                            .shadow(radius: 5)
+                        VStack(spacing: 12) {
+                            Text("Welcome to Collie")
+                                .font(.system(size: 36, weight: .bold))
+                                .foregroundColor(.primary)
+
+                            Text("Your personal admissions advisor")
+                                .font(.system(size: 18, weight: .regular))
+                                .foregroundColor(.secondary)
+                                .multilineTextAlignment(.center)
+                                .frame(maxWidth: 320)
+                        }
+
+                        Button(action: {
+                            withAnimation {
+                                currentPage += 1
+                            }
+                        }) {
+                            Text("Get Started")
+                                .font(.system(size: 20, weight: .semibold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 16)
+                                .background(Color.blue)
+                                .foregroundColor(.white)
+                                .cornerRadius(14)
+                        }
+                        .frame(maxWidth: 320)
+                        .shadow(color: Color.blue.opacity(0.4), radius: 10, x: 0, y: 4)
                     }
-
-                }
-                .transition(.opacity.combined(with: .scale))
-            } else {
-                VStack(spacing: 20) {
-                    Text("👋 Hi, I'm Collie")
-                        .font(.largeTitle)
-                        .foregroundColor(Color.primary)
-
-                    ProgressView()
-                        .progressViewStyle(CircularProgressViewStyle(tint: .blue))
-                        .scaleEffect(1.5)
-                        .onAppear {
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
-                                withAnimation(.easeInOut(duration: 0.5)) {
-                                    showMain = true
+                    .padding(.horizontal, 20)
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+                } else {
+                    VStack(spacing: 32) {
+                        CollieLogoView(size: 180)
+                            .opacity(logoOpacity)
+                            .onAppear {
+                                withAnimation(.easeIn(duration: 1.5)) {
+                                    logoOpacity = 1.0
                                 }
                             }
-                        }
+
+                        ProgressView()
+                            .progressViewStyle(CircularProgressViewStyle(tint: .blue))
+                            .scaleEffect(1.4)
+                            .onAppear {
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                                    withAnimation(.easeInOut(duration: 0.6)) {
+                                        showMain = true
+                                    }
+                                }
+                            }
+                    }
                 }
+
+                Spacer()
             }
+            .padding(.vertical, 60)
         }
-        .frame(maxHeight: .infinity)
-        .padding()
     }
 }
+
+
+
+
+
 
 
 struct StatSelectionView: View {
@@ -273,14 +304,16 @@ struct ContentView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 10) {
+            VStack(spacing: 4) {
                 // Top bar with label and dark mode toggle
-                HStack {
+                HStack(spacing: 8) {
+                    CollieLogoView(size: 60)
+                    
                     Text("Collie")
-                        .font(.title)
-                        .bold()
-                        .foregroundColor(Color.primary)
-
+                        .font(.title2)
+                        .fontWeight(.semibold)
+                        .foregroundColor(.primary)
+                    
                     Spacer()
 
                     Button(action: {
