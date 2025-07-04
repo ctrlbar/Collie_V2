@@ -315,7 +315,6 @@ func fetchRealGPTSummary(
         }
 
         if let jsonString = String(data: data, encoding: .utf8) {
-            print("Raw JSON response from backend:")
             print(jsonString)
         }
 

@@ -103,14 +103,36 @@ struct AdmissionChancesView: View {
     }
     
     private var loadingView: some View {
-        VStack {
+        VStack(spacing: 20) {
             Spacer()
-            ProgressView("Calculating admission chances...")
-                .padding()
+
+            Image(systemName: "book.closed")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 80, height: 80)
+                .foregroundColor(.blue.opacity(0.8))
+
+            Text("Retrieving your analysis...")
+                .font(.title3)
+                .fontWeight(.semibold)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal)
+
+            ProgressView()
+                .scaleEffect(1.5)
+                .progressViewStyle(CircularProgressViewStyle(tint: .blue))
+
+            Text("Please wait while we process your results.")
+                .font(.footnote)
+                .foregroundColor(.gray)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 32)
+
             Spacer()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
+
     
     private func errorView(_ error: String) -> some View {
         Text("Error: \(error)")
