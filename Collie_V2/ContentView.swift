@@ -37,7 +37,7 @@ struct WelcomeView: View {
                                 .font(.system(size: 36, weight: .bold))
                                 .foregroundColor(.primary)
 
-                            Text("Helping you get into your dream college")
+                            Text("Built for your college journey")
                                 .font(.system(size: 18, weight: .regular))
                                 .foregroundColor(.secondary)
                                 .multilineTextAlignment(.center)
@@ -184,7 +184,7 @@ struct StatInputView: View {
     @Binding var userStats: [String: String]
 
     func isValidDecimalInput(for stat: String, value: String) -> Bool {
-        if stat == "GPA" {
+        if stat.contains("GPA") {
             if let doubleValue = Double(value) {
                 return doubleValue >= 0 && doubleValue <= 5.0
             } else {
@@ -206,41 +206,82 @@ struct StatInputView: View {
         Form {
             ForEach(Array(selectedStats), id: \.self) { stat in
                 VStack(alignment: .leading) {
-                    TextField(stat == "GPA" ? "Enter your unweighted GPA" : "Enter your \(stat)", text: Binding(
-                        get: { userStats[stat, default: ""] },
-                        set: { newValue in
-                            if stat == "GPA" {
-                                // Allow digits and one decimal point only
+                    if stat == "GPA" {
+                        // Unweighted GPA input
+                        TextField("Enter your unweighted GPA", text: Binding(
+                            get: { userStats["Unweighted GPA", default: ""] },
+                            set: { newValue in
                                 let filtered = newValue.filter { "0123456789.".contains($0) }
                                 let decimalCount = filtered.filter { $0 == "." }.count
                                 if filtered == newValue && decimalCount <= 1 {
-                                    userStats[stat] = filtered
+                                    userStats["Unweighted GPA"] = filtered
                                 }
-                            } else {
+                            }
+                        ))
+                        .keyboardType(.decimalPad)
+                        .padding(8)
+                        .background(Color(UIColor.systemBackground))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8)
+                                .stroke(
+                                    (userStats["Unweighted GPA"]?.isEmpty ?? true) || isValidDecimalInput(for: "Unweighted GPA", value: userStats["Unweighted GPA"] ?? "")
+                                    ? Color.clear : Color.red,
+                                    lineWidth: 2
+                                )
+                        )
+                        
+                        // Weighted GPA input
+                        TextField("Enter your weighted GPA", text: Binding(
+                            get: { userStats["Weighted GPA", default: ""] },
+                            set: { newValue in
+                                let filtered = newValue.filter { "0123456789.".contains($0) }
+                                let decimalCount = filtered.filter { $0 == "." }.count
+                                if filtered == newValue && decimalCount <= 1 {
+                                    userStats["Weighted GPA"] = filtered
+                                }
+                            }
+                        ))
+                        .keyboardType(.decimalPad)
+                        .padding(8)
+                        .background(Color(UIColor.systemBackground))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8)
+                                .stroke(
+                                    (userStats["Weighted GPA"]?.isEmpty ?? true) || isValidDecimalInput(for: "Weighted GPA", value: userStats["Weighted GPA"] ?? "")
+                                    ? Color.clear : Color.red,
+                                    lineWidth: 2
+                                )
+                        )
+                    } else {
+                        // Existing single input for other stats
+                        TextField("Enter your \(stat)", text: Binding(
+                            get: { userStats[stat, default: ""] },
+                            set: { newValue in
                                 // Digits only for others
                                 let filtered = newValue.filter { "0123456789".contains($0) }
                                 if filtered == newValue {
                                     userStats[stat] = filtered
                                 }
                             }
-                        }
-                    ))
-                    .keyboardType(stat == "GPA" ? .decimalPad : .numberPad)
-                    .padding(8)
-                    .background(Color(UIColor.systemBackground))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8)
-                            .stroke(
-                                (userStats[stat]?.isEmpty ?? true) || isValidDecimalInput(for: stat, value: userStats[stat] ?? "")
+                        ))
+                        .keyboardType(.numberPad)
+                        .padding(8)
+                        .background(Color(UIColor.systemBackground))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8)
+                                .stroke(
+                                    (userStats[stat]?.isEmpty ?? true) || isValidDecimalInput(for: stat, value: userStats[stat] ?? "")
                                     ? Color.clear : Color.red,
-                                lineWidth: 2
-                            )
-                    )
+                                    lineWidth: 2
+                                )
+                        )
+                    }
                 }
             }
         }
     }
 }
+
 
 struct ExtracurricularView: View {
     @Binding var extracurriculars: String

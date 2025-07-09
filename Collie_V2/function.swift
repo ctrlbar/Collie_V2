@@ -82,22 +82,30 @@ class AppData: ObservableObject {
     /// Validates if all selected stats have valid inputs.
     var statsInputAreValid: Bool {
         for stat in selectedStats {
-            guard let value = userStats[stat], !value.isEmpty else { return false }
-            switch stat {
-            case "GPA":
-                if let doubleValue = Double(value) {
-                    if doubleValue < 0 || doubleValue > 4.0 { return false } // Only accept unweighted GPA
+            if stat == "GPA" {
+                // For GPA, check both weighted and unweighted exist and valid
+                guard let unweighted = userStats["Unweighted GPA"], !unweighted.isEmpty,
+                      let weighted = userStats["Weighted GPA"], !weighted.isEmpty,
+                      let unweightedVal = Double(unweighted), unweightedVal >= 0, unweightedVal <= 5.0,
+                      let weightedVal = Double(weighted), weightedVal >= 0, weightedVal <= 5.0 else {
+                    return false
                 }
-            case "APS":
-                guard let intValue = Int(value), intValue >= 0, intValue <= 20 else { return false }
-            case "SAT Score":
-                guard let intValue = Int(value), intValue >= 0, intValue <= 1600 else { return false }
-            case "ACT Score":
-                guard let intValue = Int(value), intValue >= 0, intValue <= 36 else { return false }
-            case "Class Rank":
-                guard let intValue = Int(value), intValue >= 1 else { return false }
-            default:
-                break
+            } else {
+                // For other stats, just check the stat key
+                guard let value = userStats[stat], !value.isEmpty else { return false }
+                
+                switch stat {
+                case "APS":
+                    guard let intValue = Int(value), intValue >= 0, intValue <= 20 else { return false }
+                case "SAT Score":
+                    guard let intValue = Int(value), intValue >= 0, intValue <= 1600 else { return false }
+                case "ACT Score":
+                    guard let intValue = Int(value), intValue >= 0, intValue <= 36 else { return false }
+                case "Class Rank":
+                    guard let intValue = Int(value), intValue >= 1 else { return false }
+                default:
+                    break
+                }
             }
         }
         return true
@@ -281,9 +289,13 @@ func fetchRealGPTSummary(
         return
     }
 
+    // Send all user stats as-is, including both GPAs
+    let filteredUserStats = userStats
+
+
     let payload: [String: Any?] = [
         "college": college,
-        "user_stats": userStats,
+        "user_stats": filteredUserStats,
         "extracurriculars": extracurriculars,
         "honors": honors,
         "clubs": clubs,
@@ -312,10 +324,6 @@ func fetchRealGPTSummary(
         guard let data = data else {
             completion(.failure(NSError(domain: "", code: -1, userInfo: [NSLocalizedDescriptionKey: "No data received"])))
             return
-        }
-
-        if let jsonString = String(data: data, encoding: .utf8) {
-            print(jsonString)
         }
 
         do {
