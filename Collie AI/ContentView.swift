@@ -44,23 +44,24 @@ struct WelcomeView: View {
                                 .frame(maxWidth: 320)
                         }
 
-                        Button(action: {
-                            withAnimation {
-                                currentPage += 1
-                            }
-                        }) {
-                            Text("Get Started")
-                                .font(.system(size: 20, weight: .semibold))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 16)
-                                .background(Color.blue)
-                                .foregroundColor(.white)
-                                .cornerRadius(14)
-                        }
-                        
-                        Button(action: {
+                        VStack(spacing: 16) {
+                            Button(action: {
                                 withAnimation {
-                                    currentPage = 9  // We'll use 9 for Saved Reports screen
+                                    currentPage += 1
+                                }
+                            }) {
+                                Text("Get Started")
+                                    .font(.system(size: 20, weight: .semibold))
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 16)
+                                    .background(Color.blue)
+                                    .foregroundColor(.white)
+                                    .cornerRadius(14)
+                            }
+
+                            Button(action: {
+                                withAnimation {
+                                    currentPage = 9
                                 }
                             }) {
                                 Text("View Saved Reports")
@@ -71,10 +72,11 @@ struct WelcomeView: View {
                                     .foregroundColor(.primary)
                                     .cornerRadius(14)
                             }
-                        
-                        .frame(maxWidth: 320)
+                        }
+                        .frame(maxWidth: 320) // 💡 Added here to constrain both buttons
                         .shadow(color: Color.blue.opacity(0.4), radius: 10, x: 0, y: 4)
                     }
+
                     .padding(.horizontal, 20)
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
                 } else {
