@@ -65,7 +65,7 @@ class AppData: ObservableObject {
 
 
     func fetchAllColleges() {
-        guard let url = URL(string: "https://collie-1f3f565ee1dd.herokuapp.com/all-colleges") else { return }
+        guard let url = URL(string: "https://collie-backend-a6qc.onrender.com/all-colleges") else { return }
 
         URLSession.shared.dataTask(with: url) { data, response, error in
             if let data = data,
@@ -121,7 +121,7 @@ class AppData: ObservableObject {
 // MARK: - Networking functions
 
 func sendStatsToBackend(college: String, userStats: [String: String], completion: @escaping (String) -> Void) {
-    guard let url = URL(string: "https://collie-1f3f565ee1dd.herokuapp.com/analyze/stats") else {
+    guard let url = URL(string: "https://collie-backend-a6qc.onrender.com/analyze/stats") else {
         print("Invalid URL")
         return
     }
@@ -161,7 +161,7 @@ func sendStatsToBackend(college: String, userStats: [String: String], completion
 }
 
 func fetchComparisonData(college: String, userStats: [String: String], completion: @escaping ([String: Any]?) -> Void) {
-    guard let url = URL(string: "https://collie-1f3f565ee1dd.herokuapp.com/analyze/stats") else {
+    guard let url = URL(string: "https://collie-backend-a6qc.onrender.com/analyze/stats") else {
         print("Invalid URL")
         completion(nil)
         return
@@ -215,7 +215,7 @@ func fetchImprovementAdvice(
     major: String?,
     completion: @escaping (String) -> Void
 ) {
-    guard let url = URL(string: "https://collie-1f3f565ee1dd.herokuapp.com/api/gpt-summary") else {
+    guard let url = URL(string: "https://collie-backend-a6qc.onrender.com/api/gpt-summary") else {
         completion("Invalid server URL")
         return
     }
@@ -284,7 +284,7 @@ func fetchRealGPTSummary(
     major: String?,
     completion: @escaping (Result<GPTSummaryResponse, Error>) -> Void
 ) {
-    guard let url = URL(string: "https://collie-1f3f565ee1dd.herokuapp.com/api/gpt-summary") else {
+    guard let url = URL(string: "https://collie-backend-a6qc.onrender.com/api/gpt-summary") else {
         completion(.failure(NSError(domain: "", code: -1, userInfo: [NSLocalizedDescriptionKey: "Invalid URL"])))
         return
     }

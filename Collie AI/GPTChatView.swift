@@ -158,7 +158,7 @@ struct GPTChatView: View {
         prompt: String,
         completion: @escaping (String) -> Void
     ) {
-        guard let url = URL(string: "https://collie-1f3f565ee1dd.herokuapp.com/ask_advice") else {
+        guard let url = URL(string: "https://collie-backend-a6qc.onrender.com/ask_advice") else {
             completion("Invalid backend URL.")
             return
         }
