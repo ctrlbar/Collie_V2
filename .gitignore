@@ -19,3 +19,6 @@ venv/
 
 # Local tooling
 .claude/
+
+# Local app config (backend URL / app key)
+Collie AI/Secrets.plist

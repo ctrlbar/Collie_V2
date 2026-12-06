@@ -1,13 +1,75 @@
+import hmac
 import os
 from flask import Flask, request, jsonify
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
 from openai import OpenAI
+from werkzeug.middleware.proxy_fix import ProxyFix
 import requests
 import json
 from gpa_scraper import scrape_college_gpa
 import random
 
 app = Flask(__name__)
+# Render (and most hosts) sit behind one proxy; trust its X-Forwarded-For so
+# rate limits apply per client IP instead of to the proxy.
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1)
+# Reject oversized request bodies before they reach the OpenAI calls.
+app.config["MAX_CONTENT_LENGTH"] = 16 * 1024
+
 client = OpenAI()
+
+# ---------------------------------------------------------------------------
+# Abuse protection
+#
+# 1. Rate limits per client IP on every endpoint that calls OpenAI.
+# 2. Optional shared app key: when COLLIE_API_KEY is set, requests to the AI
+#    endpoints must send it in the X-API-Key header. Leave it unset until an
+#    app build that sends the header is live, or older installs will break.
+# 3. Free-text fields are truncated before they are put into a prompt.
+# ---------------------------------------------------------------------------
+limiter = Limiter(
+    get_remote_address,
+    app=app,
+    storage_uri=os.getenv("RATELIMIT_STORAGE_URI", "memory://"),
+)
+
+APP_API_KEY = os.getenv("COLLIE_API_KEY")
+PUBLIC_ENDPOINTS = {"get_all_colleges"}
+MAX_FIELD_CHARS = 1500
+
+
+@app.before_request
+def require_app_key():
+    if not APP_API_KEY or request.endpoint in PUBLIC_ENDPOINTS:
+        return None
+    sent = request.headers.get("X-API-Key", "")
+    if not hmac.compare_digest(sent.encode(), APP_API_KEY.encode()):
+        return jsonify({"error": "Unauthorized"}), 401
+    return None
+
+
+@app.errorhandler(429)
+def rate_limited(e):
+    return jsonify({"error": "Too many requests. Please try again in a little while."}), 429
+
+
+@app.errorhandler(413)
+def too_large(e):
+    return jsonify({"error": "Request too large."}), 413
+
+
+def clip(value, limit=MAX_FIELD_CHARS):
+    """Truncate user-supplied text so prompts (and token costs) stay bounded."""
+    if value is None:
+        return ""
+    return str(value)[:limit]
+
+
+def clip_stats(stats):
+    if not isinstance(stats, dict):
+        return {}
+    return {clip(k, 50): clip(v, 50) for k, v in list(stats.items())[:20]}
 
 SYSTEM_PROMPT_SUMMARY = {
     "role": "system",
@@ -37,17 +99,18 @@ SYSTEM_PROMPT_CHATBOT = {
 COLLEGE_SCORECARD_API_KEY = os.getenv("COLLEGE_SCORECARD_API_KEY")
 
 @app.route("/api/gpt-summary", methods=["POST"])
+@limiter.limit("5 per minute; 40 per day")
 def gpt_summary():
-    data = request.get_json()
+    data = request.get_json(silent=True)
     if not data:
         return jsonify({"error": "No data received"}), 400
 
-    college = data.get("college")
-    user_stats = data.get("user_stats")
-    extracurriculars = data.get("extracurriculars", "")
-    honors = data.get("honors", "")
-    clubs = data.get("clubs", "")
-    major = data.get("major", "N/A")
+    college = clip(data.get("college"), 200) or None
+    user_stats = clip_stats(data.get("user_stats")) or None
+    extracurriculars = clip(data.get("extracurriculars", ""))
+    honors = clip(data.get("honors", ""))
+    clubs = clip(data.get("clubs", ""))
+    major = clip(data.get("major", "N/A"), 200)
     # Fetch college ID and admission info (including SAT/ACT) early for prompt
     search_url = "https://api.data.gov/ed/collegescorecard/v1/schools"
     params = {
@@ -267,15 +330,16 @@ def gpt_summary():
     })
 
 @app.route("/ask_advice", methods=["POST"])
+@limiter.limit("10 per minute; 150 per day")
 def ask_advice():
-    data = request.get_json()
-    college = data.get("college", "")
-    major = data.get("major", "")
-    user_stats = data.get("user_stats", {})
-    extracurriculars = data.get("extracurriculars", "")
-    honors = data.get("honors", "")
-    clubs = data.get("clubs", "")
-    question = data.get("question", "")
+    data = request.get_json(silent=True) or {}
+    college = clip(data.get("college", ""), 200)
+    major = clip(data.get("major", ""), 200)
+    user_stats = clip_stats(data.get("user_stats", {}))
+    extracurriculars = clip(data.get("extracurriculars", ""))
+    honors = clip(data.get("honors", ""))
+    clubs = clip(data.get("clubs", ""))
+    question = clip(data.get("question", ""))
 
     if not question:
         return jsonify({"error": "No question provided"}), 400
@@ -320,6 +384,7 @@ def ask_advice():
         }), 500
 
 @app.route("/all-colleges", methods=["GET"])
+@limiter.limit("60 per minute")
 def get_all_colleges():
     try:
         with open("collegedata_urls_selenium.json") as f:
@@ -330,13 +395,14 @@ def get_all_colleges():
         return jsonify({"error": f"Failed to load colleges: {str(e)}"}), 500
 
 @app.route("/analyze/stats", methods=["POST"])
+@limiter.limit("20 per minute; 200 per day")
 def analyze_stats():
-    data = request.get_json()
+    data = request.get_json(silent=True)
     if not data:
         return jsonify({"error": "No data received"}), 400
 
-    college_name = data.get("college")
-    user_stats = data.get("user_stats")
+    college_name = clip(data.get("college"), 200) or None
+    user_stats = clip_stats(data.get("user_stats")) or None
 
     if not college_name or not user_stats:
         return jsonify({"error": "Missing college name or user stats"}), 400

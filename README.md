@@ -56,6 +56,7 @@ Collie AI/                    SwiftUI app
   GPTChatView.swift           "Ask Collie" chat
   SavedReport*.swift          Saved report model and screens
   function.swift              App state (AppData) and networking
+  APIConfig.swift             Backend URL and optional app key
 collie-backend/
   app.py                      Flask API
   gpa_scraper.py              Average-GPA scraper with fuzzy school matching
@@ -98,6 +99,7 @@ python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 export OPENAI_API_KEY=...              # https://platform.openai.com
 export COLLEGE_SCORECARD_API_KEY=...   # free key: https://api.data.gov/signup
+export COLLIE_API_KEY=...              # optional, see "Abuse protection" below
 python app.py                           # serves on http://localhost:5000
 ```
 
@@ -113,8 +115,16 @@ docker run -p 10000:10000 -e OPENAI_API_KEY -e COLLEGE_SCORECARD_API_KEY collie-
 Requires Xcode 16+ and iOS 17.4+.
 
 1. Open `Collie_V2.xcodeproj` in Xcode.
-2. To use a local backend, change the base URL in `Collie AI/function.swift` (and in `GPTChatView.swift`) from the hosted Render URL to `http://localhost:5000`.
+2. *(Optional)* To use a local backend, copy `Secrets.example.plist` to `Collie AI/Secrets.plist` (it is git-ignored) and set `BackendBaseURL` to `http://localhost:5000`. Without it, the app uses the hosted backend.
 3. Choose a simulator and press **Run**.
+
+## Abuse protection
+
+The backend is public and every report costs OpenAI credits, so it limits use:
+
+- **Rate limits per client IP:** 5/min and 40/day for reports, 10/min and 150/day for chat, 20/min and 200/day for stat lookups (via `flask-limiter`). Limits are kept in memory by default. Set `RATELIMIT_STORAGE_URI` (for example a Redis URL) if you run more than one worker.
+- **Optional app key:** when `COLLIE_API_KEY` is set, the AI endpoints require a matching `X-API-Key` header. The app sends it from `CollieAPIKey` in `Secrets.plist`.
+- **Input limits:** requests over 16 KB are rejected, and free-text fields are shortened before they go into a prompt.
 
 ## Privacy
 

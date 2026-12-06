@@ -168,7 +168,7 @@ struct GPTChatView: View {
         prompt: String,
         completion: @escaping (String) -> Void
     ) {
-        guard let url = URL(string: "https://collie-backend-a6qc.onrender.com/ask_advice") else {
+        guard let url = APIConfig.url("/ask_advice") else {
             completion("Invalid backend URL.")
             return
         }
@@ -185,7 +185,7 @@ struct GPTChatView: View {
 
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        APIConfig.prepare(&request)
 
         do {
             request.httpBody = try JSONSerialization.data(withJSONObject: payload)

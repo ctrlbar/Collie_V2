@@ -68,7 +68,7 @@ class AppData: ObservableObject {
     /// PRIVACY NOTE: This call does NOT transmit any user-entered data
     /// and does NOT involve OpenAI. No consent is required for this call.
     func fetchAllColleges() {
-        guard let url = URL(string: "https://collie-backend-a6qc.onrender.com/all-colleges") else { return }
+        guard let url = APIConfig.url("/all-colleges") else { return }
 
         URLSession.shared.dataTask(with: url) { data, response, error in
             if let data = data,
@@ -129,7 +129,7 @@ class AppData: ObservableObject {
 //
 // Every function below transmits user-entered personal data (academic stats,
 // extracurricular activities, target college, intended major) to our backend
-// at collie-backend-a6qc.onrender.com, which forwards it to OpenAI to generate
+// (APIConfig.baseURL), which forwards it to OpenAI to generate
 // AI college advising responses.
 //
 // CALLERS MUST ENSURE that the user has explicitly accepted the AI Data
@@ -149,7 +149,7 @@ class AppData: ObservableObject {
 /// Transmits: college name, academic stats dictionary.
 /// Recipient: collie-backend → OpenAI.
 func sendStatsToBackend(college: String, userStats: [String: String], completion: @escaping (String) -> Void) {
-    guard let url = URL(string: "https://collie-backend-a6qc.onrender.com/analyze/stats") else {
+    guard let url = APIConfig.url("/analyze/stats") else {
         print("Invalid URL")
         return
     }
@@ -159,7 +159,7 @@ func sendStatsToBackend(college: String, userStats: [String: String], completion
     ]
     var request = URLRequest(url: url)
     request.httpMethod = "POST"
-    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    APIConfig.prepare(&request)
     do {
         request.httpBody = try JSONSerialization.data(withJSONObject: payload)
     } catch {
@@ -192,7 +192,7 @@ func sendStatsToBackend(college: String, userStats: [String: String], completion
 /// Transmits: college name, academic stats dictionary.
 /// Recipient: collie-backend → OpenAI.
 func fetchComparisonData(college: String, userStats: [String: String], completion: @escaping ([String: Any]?) -> Void) {
-    guard let url = URL(string: "https://collie-backend-a6qc.onrender.com/analyze/stats") else {
+    guard let url = APIConfig.url("/analyze/stats") else {
         print("Invalid URL")
         completion(nil)
         return
@@ -203,7 +203,7 @@ func fetchComparisonData(college: String, userStats: [String: String], completio
     ]
     var request = URLRequest(url: url)
     request.httpMethod = "POST"
-    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    APIConfig.prepare(&request)
     do {
         request.httpBody = try JSONSerialization.data(withJSONObject: payload)
     } catch {
@@ -249,7 +249,7 @@ func fetchImprovementAdvice(
     major: String?,
     completion: @escaping (String) -> Void
 ) {
-    guard let url = URL(string: "https://collie-backend-a6qc.onrender.com/api/gpt-summary") else {
+    guard let url = APIConfig.url("/api/gpt-summary") else {
         completion("Invalid server URL")
         return
     }
@@ -265,7 +265,7 @@ func fetchImprovementAdvice(
 
     var request = URLRequest(url: url)
     request.httpMethod = "POST"
-    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    APIConfig.prepare(&request)
     request.httpBody = try? JSONSerialization.data(withJSONObject: payload)
 
     URLSession.shared.dataTask(with: request) { data, _, error in
@@ -322,7 +322,7 @@ func fetchRealGPTSummary(
     major: String?,
     completion: @escaping (Result<GPTSummaryResponse, Error>) -> Void
 ) {
-    guard let url = URL(string: "https://collie-backend-a6qc.onrender.com/api/gpt-summary") else {
+    guard let url = APIConfig.url("/api/gpt-summary") else {
         completion(.failure(NSError(domain: "", code: -1, userInfo: [NSLocalizedDescriptionKey: "Invalid URL"])))
         return
     }
@@ -344,7 +344,7 @@ func fetchRealGPTSummary(
 
     var request = URLRequest(url: url)
     request.httpMethod = "POST"
-    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    APIConfig.prepare(&request)
 
     do {
         request.httpBody = try JSONSerialization.data(withJSONObject: payload.compactMapValues { $0 }, options: [])

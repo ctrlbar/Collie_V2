@@ -5,3 +5,4 @@ requests
 selenium
 beautifulsoup4
 rapidfuzz
+flask-limiter
