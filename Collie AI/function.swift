@@ -64,6 +64,9 @@ class AppData: ObservableObject {
     }
 
 
+    /// Fetches the list of all supported colleges from our backend.
+    /// PRIVACY NOTE: This call does NOT transmit any user-entered data
+    /// and does NOT involve OpenAI. No consent is required for this call.
     func fetchAllColleges() {
         guard let url = URL(string: "https://collie-backend-a6qc.onrender.com/all-colleges") else { return }
 
@@ -120,6 +123,31 @@ class AppData: ObservableObject {
 
 // MARK: - Networking functions
 
+// MARK: - AI Networking Functions
+//
+// PRIVACY COMPLIANCE: Apple App Store Review Guidelines 5.1.1(i) and 5.1.2(i)
+//
+// Every function below transmits user-entered personal data (academic stats,
+// extracurricular activities, target college, intended major) to our backend
+// at collie-backend-a6qc.onrender.com, which forwards it to OpenAI to generate
+// AI college advising responses.
+//
+// CALLERS MUST ENSURE that the user has explicitly accepted the AI Data
+// Processing & Privacy consent screen (hasAcceptedAIConsent == true in
+// UserDefaults) before invoking any of these functions.
+//
+// Data transmitted per call:
+//   sendStatsToBackend:      college, user_stats (GPA, SAT/ACT, class rank, APs)
+//   fetchComparisonData:     college, user_stats
+//   fetchImprovementAdvice:  college, user_stats, extracurriculars, honors, clubs, major
+//   fetchRealGPTSummary:     college, user_stats, extracurriculars, honors, clubs,
+//                            average_gpa, admission_rate, major
+//   sendGPTAdvicePrompt:     college, user_stats, extracurriculars, honors, clubs,
+//                            major, user chat message
+
+/// Sends academic stats to the backend for an initial stats analysis.
+/// Transmits: college name, academic stats dictionary.
+/// Recipient: collie-backend → OpenAI.
 func sendStatsToBackend(college: String, userStats: [String: String], completion: @escaping (String) -> Void) {
     guard let url = URL(string: "https://collie-backend-a6qc.onrender.com/analyze/stats") else {
         print("Invalid URL")
@@ -160,6 +188,9 @@ func sendStatsToBackend(college: String, userStats: [String: String], completion
     }.resume()
 }
 
+/// Fetches detailed comparison data for the AdmissionChancesView.
+/// Transmits: college name, academic stats dictionary.
+/// Recipient: collie-backend → OpenAI.
 func fetchComparisonData(college: String, userStats: [String: String], completion: @escaping ([String: Any]?) -> Void) {
     guard let url = URL(string: "https://collie-backend-a6qc.onrender.com/analyze/stats") else {
         print("Invalid URL")
@@ -205,6 +236,9 @@ func fetchComparisonData(college: String, userStats: [String: String], completio
     }.resume()
 }
 
+/// Fetches AI improvement advice.
+/// Transmits: college, user stats, extracurriculars, honors, clubs, major.
+/// Recipient: collie-backend → OpenAI.
 func fetchImprovementAdvice(
     college: String,
     message: String,
@@ -273,6 +307,10 @@ struct GPTSummaryResponse: Codable {
     let overallExplanation: String
 }
 
+/// Fetches the full GPT-generated admission chances summary.
+/// Transmits: college, user stats, extracurriculars, honors, clubs,
+///            average GPA, admission rate, major.
+/// Recipient: collie-backend → OpenAI.
 func fetchRealGPTSummary(
     college: String,
     userStats: [String: String],

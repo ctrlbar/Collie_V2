@@ -1,9 +1,24 @@
 import SwiftUI
 import StoreKit
 
+// MARK: - Privacy Compliance
+// Apple App Store Review Guidelines 5.1.1(i) and 5.1.2(i)
+//
+// generateGPTRatings() calls fetchRealGPTSummary(), which transmits the user's
+// full academic profile (GPA, test scores, extracurriculars, college, major)
+// to our backend and on to OpenAI. This must NEVER execute unless the user
+// has explicitly accepted the AI Data Processing & Privacy consent screen.
+// The @AppStorage guard below is a secondary enforcement layer; the primary
+// gate is the fullScreenCover in Collie_V2App.
+
 struct AdmissionChancesView: View {
     @ObservedObject var appData: AppData
     @Binding var currentPage: Int
+
+    // MARK: - Privacy guard (Apple 5.1.1(i) / 5.1.2(i))
+    // Secondary enforcement: prevents AI call if consent flag is missing.
+    @AppStorage("hasAcceptedAIConsent") private var hasAcceptedAIConsent = false
+
     @State private var showingSaveAlert = false
     @State private var isLoading = true
     @State private var gptLoading = false
@@ -300,6 +315,14 @@ struct AdmissionChancesView: View {
     func generateGPTRatings() {
         guard let college = appData.selectedUniversity else {
             gptError = "No university selected."
+            isLoading = false
+            return
+        }
+
+        // PRIVACY GUARD: Do not transmit user data to OpenAI without explicit consent.
+        // This satisfies Apple Review Guidelines 5.1.1(i) and 5.1.2(i).
+        guard hasAcceptedAIConsent else {
+            gptError = "AI features require your consent. Please restart the app."
             isLoading = false
             return
         }

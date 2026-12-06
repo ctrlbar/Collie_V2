@@ -2,13 +2,24 @@
 //  ResultView.swift
 //  Collie_V2
 //
-//  Created by user on 7/3/25.
+//  PRIVACY COMPLIANCE: Apple App Store Review Guidelines 5.1.1(i) and 5.1.2(i)
+//
+//  sendStatsToBackend() transmits user-entered academic stats to our backend,
+//  which forwards them to OpenAI. This must NEVER be called unless the user
+//  has explicitly accepted the AI consent disclosure in AIConsentView.
+//  The @AppStorage guard below is a secondary enforcement layer; the primary
+//  gate is the fullScreenCover in Collie_V2App.
 //
 
 import SwiftUI
 
 struct ResultView: View {
     @ObservedObject var appData: AppData
+
+    // MARK: - Privacy guard (Apple 5.1.1(i) / 5.1.2(i))
+    // Secondary enforcement: prevents AI network call if consent flag is missing.
+    @AppStorage("hasAcceptedAIConsent") private var hasAcceptedAIConsent = false
+
     @State private var isLoading = true
     @State private var showContent = false
 
@@ -19,6 +30,15 @@ struct ResultView: View {
                     .progressViewStyle(CircularProgressViewStyle(tint: .blue))
                     .scaleEffect(1.5)
                     .onAppear {
+                        // PRIVACY GUARD: Only transmit user data to the AI backend
+                        // after the user has explicitly granted consent.
+                        // This satisfies Apple Review Guidelines 5.1.1(i) and 5.1.2(i).
+                        guard hasAcceptedAIConsent else {
+                            appData.resultMessage = "AI features require consent. Please restart the app."
+                            isLoading = false
+                            showContent = true
+                            return
+                        }
                         sendStatsToBackend(college: appData.selectedUniversity ?? "", userStats: appData.userStats) { response in
                             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                                 appData.resultMessage = response

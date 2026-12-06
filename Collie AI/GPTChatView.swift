@@ -10,6 +10,9 @@ struct GPTChatView: View {
     @ObservedObject var appData: AppData
     @Binding var currentPage: Int
 
+    /// Secondary enforcement: AI input is disabled if consent was never granted.
+    @AppStorage("hasAcceptedAIConsent") private var hasAcceptedAIConsent = false
+
     @State private var messages: [ChatMessage] = [
         ChatMessage(text: "How can I help?", isUser: false)
     ]
@@ -30,8 +33,8 @@ struct GPTChatView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        // Sample prompts horizontally as tappable bubbles, only if last message is GPT's "How can I help?"
-                        if messages.count == 1 && !isLoading {
+                        // Sample prompt chips — also gated on consent (Apple 5.1.1(i)/5.1.2(i))
+                        if messages.count == 1 && !isLoading && hasAcceptedAIConsent {
                             ScrollView(.horizontal, showsIndicators: false) {
                                 HStack(spacing: 12) {
                                     ForEach(samplePrompts, id: \.self) { prompt in
@@ -104,7 +107,7 @@ struct GPTChatView: View {
             HStack {
                 TextField("Ask your question...", text: $userInput)
                     .textFieldStyle(RoundedBorderTextFieldStyle())
-                    .disabled(isLoading)
+                    .disabled(isLoading || !hasAcceptedAIConsent)
 
                 Button(action: {
                     if !userInput.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -113,9 +116,9 @@ struct GPTChatView: View {
                     }
                 }) {
                     Image(systemName: "paperplane.fill")
-                        .foregroundColor(userInput.trimmingCharacters(in: .whitespaces).isEmpty ? .gray : .blue)
+                        .foregroundColor(userInput.trimmingCharacters(in: .whitespaces).isEmpty || !hasAcceptedAIConsent ? .gray : .blue)
                 }
-                .disabled(userInput.trimmingCharacters(in: .whitespaces).isEmpty || isLoading)
+                .disabled(userInput.trimmingCharacters(in: .whitespaces).isEmpty || isLoading || !hasAcceptedAIConsent)
             }
             .padding(.horizontal)
             .padding(.bottom, 8)
@@ -126,6 +129,13 @@ struct GPTChatView: View {
     }
 
     func sendUserMessage(_ text: String) {
+        // PRIVACY GUARD — final failsafe (Apple 5.1.1(i) / 5.1.2(i)):
+        // Do not transmit user messages to OpenAI under any circumstance
+        // unless the user has explicitly accepted the AI consent disclosure.
+        // This guard protects all callers: the text field send button AND
+        // the sample-prompt chip buttons.
+        guard hasAcceptedAIConsent else { return }
+
         // Append user message
         messages.append(ChatMessage(text: text, isUser: true))
         isLoading = true
