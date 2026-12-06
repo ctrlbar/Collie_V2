@@ -1,0 +1,125 @@
+# Collie: AI College Admissions Advisor
+
+Collie is an iOS app that helps high-school students understand their chances of getting into a specific college for their intended major. Students enter their academic profile. Collie compares it with real admissions data and returns a category-by-category score, an overall estimate and specific advice on how to strengthen the application. A built-in chat lets students ask follow-up questions with that context already loaded.
+
+> **Why not just use ChatGPT?** Collie collects structured input (GPA, test scores, APs, activities, major) up front. It grounds the model in official admissions data from the U.S. Department of Education's College Scorecard, and it keeps the conversation focused on admissions. Students get a consistent, comparable report instead of an open-ended chat.
+
+## Features
+
+- **Searchable college picker** covering about 2,400 U.S. colleges and universities.
+- **Major and stat selection:** pick an intended major, then enter unweighted/weighted GPA plus at least one other stat (SAT, ACT, class rank, number of APs). The app validates each input.
+- **Activities profile:** free-form extracurriculars, honors & awards, and clubs.
+- **Admission report:**
+  - Scores out of 100 for **Academics, Extracurriculars, Honors, Uniqueness and Impact**, each with an explanation
+  - An overall admission estimate with a summary
+  - A comparison of the student's SAT/ACT and GPA against the school's averages
+- **Realistic caps:** the backend caps the AI's overall score by the school's real admit rate, so a highly selective school never shows an unrealistic estimate.
+- **"Ask Collie" chat:** follow-up questions answered with the student's profile and target school already in context.
+- **Saved reports:** keep past reports on the device and revisit them later.
+- **Privacy-first consent:** a full-screen AI data-processing disclosure must be accepted before any data leaves the device (App Store Guidelines 5.1.1 and 5.1.2).
+
+## Architecture
+
+```mermaid
+flowchart LR
+    A[iOS app<br/>SwiftUI] -->|JSON over HTTPS| B[Flask API<br/>collie-backend]
+    B -->|admit rate, SAT/ACT| C[College Scorecard API]
+    B -->|average GPA| D[Selenium scraper<br/>CollegeData]
+    B -->|structured prompt| E[OpenAI<br/>gpt-4o-mini]
+    E -->|JSON report| B
+    B -->|scores + advice| A
+```
+
+1. The app sends the student's profile to the backend.
+2. The backend looks up the school's admit rate and average SAT/ACT from the **College Scorecard API**. It scrapes the average GPA from CollegeData, matching school names with fuzzy search via `rapidfuzz`. If no GPA is found, it estimates one from the school's selectivity.
+3. A structured prompt asks the model to return strict JSON. The backend checks that the response has the required fields and number types before passing it on.
+4. The overall score is capped by the school's selectivity band, then returned to the app.
+
+## Tech stack
+
+| Layer | Technologies |
+|---|---|
+| iOS app | Swift, SwiftUI, `URLSession`, `UserDefaults` / `@AppStorage` |
+| Backend | Python, Flask, Gunicorn, OpenAI Python SDK |
+| Data | College Scorecard API, Selenium + headless Chromium, BeautifulSoup, rapidfuzz |
+| Hosting | Docker on Render |
+
+## Project structure
+
+```
+Collie AI/                    SwiftUI app
+  Collie_V2App.swift          App entry point and consent gate
+  AIConsentView.swift         AI data-processing disclosure
+  ContentView.swift           Onboarding, college, major and stats flow
+  AdmissionChancesVIew.swift  Stat comparison against the school
+  ResultView.swift            Full admission report
+  GPTChatView.swift           "Ask Collie" chat
+  SavedReport*.swift          Saved report model and screens
+  function.swift              App state (AppData) and networking
+collie-backend/
+  app.py                      Flask API
+  gpa_scraper.py              Average-GPA scraper with fuzzy school matching
+  collegescraper.py           One-off script that built the college URL list
+  collegedata_urls_selenium.json  College name → CollegeData URL map
+  Dockerfile, Procfile        Deployment
+```
+
+## API
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| `GET` | `/all-colleges` | List of supported college names |
+| `POST` | `/analyze/stats` | Admit rate, average SAT/ACT and expected profile for a school |
+| `POST` | `/api/gpt-summary` | Full AI admission report (category scores + overall) |
+| `POST` | `/ask_advice` | Chat answer given the student's profile and a question |
+
+Example request to `/api/gpt-summary`:
+
+```json
+{
+  "college": "University of Illinois Urbana-Champaign",
+  "major": "Computer Science",
+  "user_stats": { "Unweighted GPA": "3.9", "Weighted GPA": "4.4", "SAT Score": "1520" },
+  "extracurriculars": "Robotics captain, hackathon organizer",
+  "honors": "AP Scholar with Distinction",
+  "clubs": "Math club"
+}
+```
+
+## Running locally
+
+### Backend
+
+Requires Python 3.11+ and Chrome/Chromium (for the GPA scraper).
+
+```bash
+cd collie-backend
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+export OPENAI_API_KEY=...              # https://platform.openai.com
+export COLLEGE_SCORECARD_API_KEY=...   # free key: https://api.data.gov/signup
+python app.py                           # serves on http://localhost:5000
+```
+
+Or with Docker:
+
+```bash
+docker build -t collie-backend collie-backend
+docker run -p 10000:10000 -e OPENAI_API_KEY -e COLLEGE_SCORECARD_API_KEY collie-backend
+```
+
+### iOS app
+
+Requires Xcode 16+ and iOS 17.4+.
+
+1. Open `Collie_V2.xcodeproj` in Xcode.
+2. To use a local backend, change the base URL in `Collie AI/function.swift` (and in `GPTChatView.swift`) from the hosted Render URL to `http://localhost:5000`.
+3. Choose a simulator and press **Run**.
+
+## Privacy
+
+Student data is sent only after the user accepts the in-app AI disclosure. The backend forwards it to OpenAI to generate the report and doesn't store it. Saved reports stay on the device in `UserDefaults`.
+
+## Disclaimer
+
+Collie's estimates are AI-generated guidance based on public admissions data. They are not a prediction or guarantee of any admissions decision.
