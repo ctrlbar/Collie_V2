@@ -28,8 +28,19 @@ client = OpenAI()
 #    app build that sends the header is live, or older installs will break.
 # 3. Free-text fields are truncated before they are put into a prompt.
 # ---------------------------------------------------------------------------
+def client_ip():
+    # Render sits behind Cloudflare, which sets True-Client-IP / CF-Connecting-IP
+    # to the real client address (and overwrites any value the client sends).
+    # X-Forwarded-For on Render is appended to, not reset, so it can't be trusted.
+    for header in ("True-Client-IP", "CF-Connecting-IP"):
+        value = request.headers.get(header, "").strip()
+        if value:
+            return value
+    return get_remote_address()
+
+
 limiter = Limiter(
-    get_remote_address,
+    client_ip,
     app=app,
     storage_uri=os.getenv("RATELIMIT_STORAGE_URI", "memory://"),
 )
