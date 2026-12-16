@@ -166,17 +166,15 @@ struct GPTChatView: View {
         prompt: String,
         completion: @escaping (String) -> Void
     ) {
-        let payload: [String: Any] = [
-            "college": college,
-            "user_stats": userStats,
-            "extracurriculars": extracurriculars,
-            "honors": honors,
-            "clubs": clubs,
-            "major": majorCategory,
-            "question": prompt  // backend expects "question"
-        ]
+        var payload = collegeFields(college, ids: appData.collegeIDs)
+        payload["stats"] = userStats
+        payload["extracurriculars"] = extracurriculars
+        payload["honors"] = honors
+        payload["clubs"] = clubs
+        payload["major"] = majorCategory
+        payload["question"] = prompt
 
-        APIClient.post("/ask_advice", body: payload, as: AdviceResponse.self) { result in
+        APIClient.post("/v1/advice", body: payload, as: AdviceResponse.self) { result in
             switch result {
             case .success(let response):
                 completion(response.advice)

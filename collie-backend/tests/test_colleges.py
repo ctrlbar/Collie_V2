@@ -4,7 +4,6 @@ from pathlib import Path
 
 import pytest
 
-import app as backend
 from collie.colleges import CollegeStore
 
 FIXTURE = Path(__file__).parent / "fixtures" / "colleges.json"
@@ -16,13 +15,6 @@ UW_KEY = "university of washington (University-of-Washington)"
 def store():
     return CollegeStore.from_file(FIXTURE)
 
-
-@pytest.fixture
-def http(monkeypatch, store):
-    monkeypatch.setattr(backend, "COLLEGES", store)
-    backend.limiter.enabled = False
-    yield backend.app.test_client()
-    backend.limiter.enabled = True
 
 
 # --- Store -------------------------------------------------------------------

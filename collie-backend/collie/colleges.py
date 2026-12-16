@@ -63,6 +63,10 @@ class CollegeStore:
     def __len__(self) -> int:
         return len(self._colleges)
 
+    def all(self) -> list[College]:
+        """Every college the app can list, in file order."""
+        return list(self._colleges)
+
     def keys(self) -> list[str]:
         """Every college the app can list, in file order."""
         return [c.key for c in self._colleges]

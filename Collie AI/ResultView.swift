@@ -4,9 +4,9 @@
 //
 //  PRIVACY COMPLIANCE: Apple App Store Review Guidelines 5.1.1(i) and 5.1.2(i)
 //
-//  sendStatsToBackend() transmits user-entered academic stats to our backend,
-//  which forwards them to OpenAI. This must NEVER be called unless the user
-//  has explicitly accepted the AI consent disclosure in AIConsentView.
+//  sendStatsToBackend() now sends only the chosen college's ID (no student
+//  data, no OpenAI). The consent guard is kept so this screen still never
+//  contacts the backend before the user has accepted AIConsentView.
 //  The @AppStorage guard below is a secondary enforcement layer; the primary
 //  gate is the fullScreenCover in Collie_V2App.
 //
@@ -98,7 +98,7 @@ struct ResultView: View {
             showContent = true
             return
         }
-        sendStatsToBackend(college: appData.selectedUniversity ?? "", userStats: appData.userStats) { result in
+        sendStatsToBackend(college: appData.selectedUniversity ?? "", collegeIDs: appData.collegeIDs) { result in
             switch result {
             case .success(let message):
                 appData.resultMessage = message

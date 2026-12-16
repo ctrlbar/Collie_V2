@@ -350,6 +350,7 @@ struct AdmissionChancesView: View {
 
         fetchRealGPTSummary(
             college: college,
+            collegeIDs: appData.collegeIDs,
             userStats: appData.userStats,
             extracurriculars: appData.extracurriculars,
             honors: appData.honors,

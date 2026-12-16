@@ -11,7 +11,9 @@ class AppData: ObservableObject {
     @Published var selectedCategory: String? = nil
     @Published var selectedMajor: String? = nil
     @Published var gptSummary: String?
-    @Published var allColleges: [String] = []
+    @Published var allColleges: [String] = []   // college keys, as the screens list them
+    /// Scorecard ID for each college key that has one (from GET /v1/colleges).
+    var collegeIDs: [String: Int] = [:]
     @Published var isLoadingColleges = false
     @Published var collegesError: String? = nil
     @Published var currentSavedReport: SavedReport? = nil
@@ -72,11 +74,15 @@ class AppData: ObservableObject {
     func fetchAllColleges() {
         isLoadingColleges = true
         collegesError = nil
-        APIClient.get("/all-colleges", as: [String].self) { result in
+        APIClient.get("/v1/colleges", as: CollegeList.self) { result in
             self.isLoadingColleges = false
             switch result {
-            case .success(let colleges):
-                self.allColleges = colleges.sorted()
+            case .success(let list):
+                self.collegeIDs = Dictionary(
+                    list.colleges.compactMap { c in c.id.map { (c.key, $0) } },
+                    uniquingKeysWith: { first, _ in first }
+                )
+                self.allColleges = list.colleges.map(\.key).sorted()
             case .failure(let error):
                 self.collegesError = error.displayMessage
             }
@@ -138,28 +144,63 @@ class AppData: ObservableObject {
 // UserDefaults) before invoking any of these functions.
 //
 // Data transmitted per call:
-//   sendStatsToBackend:      college, user_stats (GPA, SAT/ACT, class rank, APs)
+//   sendStatsToBackend:      college ID only (no student data)
 //   fetchRealGPTSummary:     college, user_stats, extracurriculars, honors, clubs, major
 //   sendGPTAdvicePrompt:     college, user_stats, extracurriculars, honors, clubs,
 //                            major, user chat message
 
-/// Reply from /analyze/stats (only the field the app shows).
-struct StatsResponse: Decodable {
-    let message: String
+// MARK: - API v1 shapes (see collie-backend/docs/api-v1.md)
+
+struct CollegeSummary: Decodable {
+    let id: Int?
+    let key: String
+    let name: String
+    let state: String?
+    let has_data: Bool
 }
 
-/// Sends academic stats to the backend for an initial stats check.
-/// Transmits: college name, academic stats dictionary.
-/// Recipient: collie-backend only (this endpoint does not call OpenAI).
+struct CollegeList: Decodable {
+    let colleges: [CollegeSummary]
+}
+
+/// Reply from GET /v1/colleges/{id} (only checked for success today).
+struct CollegeStatsResponse: Decodable {
+    let admission_rate: Double?
+    let average_sat: Int?
+    let average_act: Double?
+}
+
+struct ReportResponse: Decodable {
+    struct College: Decodable { let id: Int?; let key: String?; let name: String; let has_data: Bool }
+    struct Overall: Decodable { let score: Double; let explanation: String; let capped_by_selectivity: Bool }
+    let college: College
+    let overall: Overall
+    let categories: [CategoryRating]
+}
+
+/// How the server should identify the college: its Scorecard ID when the
+/// app knows one, else the college key the student picked.
+func collegeFields(_ college: String, ids: [String: Int]) -> [String: Any] {
+    if let id = ids[college] {
+        return ["college_id": id]
+    }
+    return ["college_key": college]
+}
+
+/// Checks the server has numbers for the chosen college.
+/// Transmits: the college's ID only (no student data, no OpenAI).
 /// `completion` always runs, on the main thread.
-func sendStatsToBackend(college: String, userStats: [String: String],
+func sendStatsToBackend(college: String, collegeIDs: [String: Int],
                         completion: @escaping (Result<String, APIError>) -> Void) {
-    let payload: [String: Any] = [
-        "college": college,
-        "user_stats": userStats
-    ]
-    APIClient.post("/analyze/stats", body: payload, as: StatsResponse.self) { result in
-        completion(result.map(\.message))
+    guard let id = collegeIDs[college] else {
+        // A college without official data: the full report still works, without school numbers.
+        DispatchQueue.main.async {
+            completion(.failure(APIError(code: "not_found", message: "No data for this college.", requestID: nil)))
+        }
+        return
+    }
+    APIClient.get("/v1/colleges/\(id)", as: CollegeStatsResponse.self) { result in
+        completion(result.map { _ in "See your results below!" })
     }
 }
 
@@ -193,6 +234,7 @@ struct GPTSummaryResponse: Codable {
 /// `completion` always runs, on the main thread.
 func fetchRealGPTSummary(
     college: String,
+    collegeIDs: [String: Int],
     userStats: [String: String],
     extracurriculars: String,
     honors: String,
@@ -200,13 +242,22 @@ func fetchRealGPTSummary(
     major: String?,
     completion: @escaping (Result<GPTSummaryResponse, APIError>) -> Void
 ) {
-    let payload: [String: Any] = [
-        "college": college,
-        "user_stats": userStats,
-        "extracurriculars": extracurriculars,
-        "honors": honors,
-        "clubs": clubs,
-        "major": major ?? "N/A"
-    ]
-    APIClient.post("/api/gpt-summary", body: payload, as: GPTSummaryResponse.self, completion: completion)
+    var payload = collegeFields(college, ids: collegeIDs)
+    payload["stats"] = userStats
+    payload["extracurriculars"] = extracurriculars
+    payload["honors"] = honors
+    payload["clubs"] = clubs
+    payload["major"] = major ?? "N/A"
+
+    APIClient.post("/v1/reports", body: payload, as: ReportResponse.self) { result in
+        // The screens and saved reports keep using GPTSummaryResponse.
+        completion(result.map { report in
+            GPTSummaryResponse(
+                college: college,
+                categoryRatings: report.categories,
+                overallScore: report.overall.score,
+                overallExplanation: report.overall.explanation
+            )
+        })
+    }
 }

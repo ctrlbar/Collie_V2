@@ -39,6 +39,16 @@ flowchart LR
 4. A structured prompt asks the model to return strict JSON. The backend checks that the response has the required fields and number types before passing it on.
 5. The overall score is capped by the school's selectivity band (`collie/domain/scoring.py`), then returned to the app.
 
+Inside the backend, each request passes through three layers, each depending only on the ones below it:
+
+| Layer | Folder | Job |
+|---|---|---|
+| API | `collie/api/` | Reads HTTP requests, checks input, applies rate limits, turns results and errors into JSON |
+| Services | `collie/services/` | What Collie does: write a report, answer a question, look up a college. No Flask, no JSON |
+| Domain | `collie/domain/`, `collie/prompts.py` | Pure rules: score caps, GPA choice, the student profile, the AI instructions |
+
+The AI client and the college data are passed into `create_app()`, so tests run the real app with a small college list and a fake AI.
+
 ## Tech stack
 
 | Layer | Technologies |
@@ -63,8 +73,11 @@ Collie AI/                    SwiftUI app
   APIClient.swift             Shared request code: time limits, readable errors
   APIConfig.swift             Backend URL and optional app key
 collie-backend/
-  app.py                      Flask API
-  collie/domain/scoring.py    Scoring rules: score caps, expected profile, GPA choice
+  app.py                      Entry point: app = create_app()
+  collie/api/                 HTTP layer: /v1 endpoints, original endpoints, shared errors and limits
+  collie/services/            Reports, advice and college facts, independent of HTTP
+  collie/domain/              Scoring rules and the student profile
+  collie/prompts.py           The instructions sent to the AI
   collie/colleges.py          College data store, loaded from data/colleges.json
   collie/ai.py                OpenAI calls with a time limit and readable failures
   collie/errors.py            The one error format and its codes
@@ -78,31 +91,37 @@ collie-backend/
     match_review.csv          Matches a person should check
     collegedata_urls.json     The app's college list (CollegeData name → URL)
     collect_college_urls.py   One-off script that built that list
-  tests/                      pytest suite (no real network calls)
+  docs/api-v1.md              The /v1 contract: fields, errors, limits, rules for changing it
+  tests/                      pytest suite (no real network calls), incl. contract tests
   Dockerfile, Procfile        Deployment
 ```
 
 ## API
 
+The app talks to **version 1** of the API. Full contract: [collie-backend/docs/api-v1.md](collie-backend/docs/api-v1.md).
+
 | Method | Endpoint | Purpose |
 |---|---|---|
-| `GET` | `/all-colleges` | List of supported college names |
-| `POST` | `/analyze/stats` | Admit rate, average SAT/ACT and expected profile for a school |
-| `POST` | `/api/gpt-summary` | Full AI admission report (category scores + overall) |
-| `POST` | `/ask_advice` | Chat answer given the student's profile and a question |
+| `GET` | `/v1/health` | Is the server up |
+| `GET` | `/v1/colleges` | Every college the app offers, with its official ID and name |
+| `GET` | `/v1/colleges/{id}` | A college's admit rate, average SAT/ACT and typical admitted profile |
+| `POST` | `/v1/reports` | Full AI admission report (category scores + overall, and whether the score was capped) |
+| `POST` | `/v1/advice` | Chat answer given the student's profile and a question |
 
-Example request to `/api/gpt-summary`:
+Example request to `/v1/reports`:
 
 ```json
 {
-  "college": "University of Illinois Urbana-Champaign",
+  "college_id": 145637,
   "major": "Computer Science",
-  "user_stats": { "Unweighted GPA": "3.9", "Weighted GPA": "4.4", "SAT Score": "1520" },
+  "stats": { "Unweighted GPA": "3.9", "Weighted GPA": "4.4", "SAT Score": "1520" },
   "extracurriculars": "Robotics captain, hackathon organizer",
   "honors": "AP Scholar with Distinction",
   "clubs": "Math club"
 }
 ```
+
+The original unversioned endpoints (`/all-colleges`, `/analyze/stats`, `/api/gpt-summary`, `/ask_advice`) still work, unchanged, for app versions already installed. `tests/test_legacy_contract.py` checks their responses and AI instructions match what they were before the backend was split into layers.
 
 ### Errors
 
