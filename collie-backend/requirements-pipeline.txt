@@ -1,0 +1,4 @@
+# Offline data pipeline (pipeline/): not installed in the server image.
+requests
+rapidfuzz
+selenium

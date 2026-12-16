@@ -16,7 +16,7 @@ options.add_argument("--window-size=1920,1080")
 driver = webdriver.Chrome(options=options)
 
 url = "https://www.collegedata.com/college-search/"
-filename = "collegedata_urls_selenium.json"
+filename = os.path.join(os.path.dirname(os.path.abspath(__file__)), "collegedata_urls.json")
 
 # Load existing data
 if os.path.exists(filename):

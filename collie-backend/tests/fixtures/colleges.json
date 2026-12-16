@@ -1,0 +1,16 @@
+{
+ "built_at": "2026-12-16T00:00:00+00:00",
+ "scorecard_fetched_at": "2026-12-16T00:00:00+00:00",
+ "colleges": [
+  {"key": "stanford university (Stanford-University)", "id": 243744, "name": "Stanford University",
+   "city": "Stanford", "state": "CA", "admission_rate": 0.0361, "sat_avg": 1545, "act_mid": 35,
+   "avg_gpa": 3.96, "gpa_fetched_at": "2026-12-16T00:00:00+00:00", "match": "exact"},
+  {"key": "university of washington (University-of-Washington)", "id": 236948,
+   "name": "University of Washington-Seattle Campus", "city": "Seattle", "state": "WA",
+   "admission_rate": 0.43, "sat_avg": 1380, "act_mid": 31, "avg_gpa": null, "gpa_fetched_at": null,
+   "match": "campus-largest"},
+  {"key": "bethel university (Bethel-University)", "id": null, "name": null, "city": null, "state": null,
+   "admission_rate": null, "sat_avg": null, "act_mid": null, "avg_gpa": null, "gpa_fetched_at": null,
+   "match": "ambiguous"}
+ ]
+}

@@ -8,3 +8,5 @@ tests/
 requirements-dev.txt
 .env
 .env.*
+pipeline/
+requirements-pipeline.txt

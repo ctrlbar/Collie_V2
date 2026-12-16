@@ -1,16 +1,16 @@
 import hmac
 import json
 import os
+from pathlib import Path
 
-import requests
 from flask import Flask, jsonify, request
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from openai import OpenAI
 from werkzeug.middleware.proxy_fix import ProxyFix
 
+from collie.colleges import College, CollegeStore
 from collie.domain import scoring
-from gpa_scraper import scrape_college_gpa
 
 app = Flask(__name__)
 # Render (and most hosts) sit behind one proxy; trust its X-Forwarded-For so
@@ -109,7 +109,19 @@ SYSTEM_PROMPT_CHATBOT = {
     )
 }
 
-COLLEGE_SCORECARD_API_KEY = os.getenv("COLLEGE_SCORECARD_API_KEY")
+# College data is built ahead of time (see pipeline/) and loaded once here.
+# No request calls College Scorecard or CollegeData.
+COLLEGES_PATH = os.getenv("COLLIE_COLLEGES_PATH", str(Path(__file__).parent / "data" / "colleges.json"))
+COLLEGES = CollegeStore.from_file(COLLEGES_PATH)
+
+
+def find_college(data: dict) -> College | None:
+    """The college a request is about: by `college_id` if sent, else by the `college` text."""
+    college_id = data.get("college_id")
+    if isinstance(college_id, int) and not isinstance(college_id, bool):
+        return COLLEGES.find(college_id=college_id)
+    return COLLEGES.find(key=clip(data.get("college"), 200))
+
 
 @app.route("/api/gpt-summary", methods=["POST"])
 @limiter.limit("5 per minute; 40 per day")
@@ -124,49 +136,28 @@ def gpt_summary():
     honors = clip(data.get("honors", ""))
     clubs = clip(data.get("clubs", ""))
     major = clip(data.get("major", "N/A"), 200)
-    # Fetch college ID and admission info (including SAT/ACT) early for prompt
-    search_url = "https://api.data.gov/ed/collegescorecard/v1/schools"
-    params = {
-        "api_key": COLLEGE_SCORECARD_API_KEY,
-        "school.name": college,
-        "fields": "id",
-        "per_page": 1
-    }
-    resp = requests.get(search_url, params=params)
-    results = resp.json().get("results")
-    if results:
-        college_id = results[0].get("id")
-        info_url = "https://api.data.gov/ed/collegescorecard/v1/schools"
-        info_params = {
-            "api_key": COLLEGE_SCORECARD_API_KEY,
-            "id": college_id,
-            "fields": "latest.admissions.admission_rate.overall,latest.admissions.sat_scores.average.overall,latest.admissions.act_scores.midpoint.cumulative"
-        }
-        info_resp = requests.get(info_url, params=info_params)
-        info_data = info_resp.json().get("results", [{}])[0]
-        admission_rate = info_data.get("latest.admissions.admission_rate.overall")
-        avg_sat = scoring.round_sat(info_data.get("latest.admissions.sat_scores.average.overall"))
-        avg_act = info_data.get("latest.admissions.act_scores.midpoint.cumulative")
-    else:
-        admission_rate = None
-        avg_sat = None
-        avg_act = None
-
 
     if not college or not user_stats:
         return jsonify({"error": "Missing college or user_stats"}), 400
 
+    # An unknown or unmatched college still gets a report, just without
+    # school-specific numbers (and so without a selectivity cap).
+    found = find_college(data)
+    if found and found.has_data:
+        college_label = found.display_name
+        admission_rate = found.admission_rate
+        avg_sat = scoring.round_sat(found.sat_avg)
+        avg_act = found.act_mid
+        collected_gpa = found.avg_gpa
+    else:
+        college_label = college.rsplit(" (", 1)[0]
+        admission_rate = avg_sat = avg_act = collected_gpa = None
+
     unweighted_gpa = scoring.parse_gpa(user_stats.get("Unweighted GPA"))
     weighted_gpa = scoring.parse_gpa(user_stats.get("Weighted GPA"))
 
-    try:
-        scraped_gpa = float(scrape_college_gpa(college).get("gpa"))
-    except Exception as e:
-        print(f"[DEBUG] scrape_college_gpa error or invalid GPA: {e}")
-        scraped_gpa = None
-
-    # No real average GPA: estimate one from the school's selectivity.
-    college_avg_gpa = scraped_gpa if scraped_gpa is not None else scoring.estimate_average_gpa(admission_rate)
+    # No collected average GPA: estimate one from the school's selectivity.
+    college_avg_gpa = collected_gpa if collected_gpa is not None else scoring.estimate_average_gpa(admission_rate)
 
     gpa_choice = scoring.choose_gpa_for_comparison(college_avg_gpa, unweighted_gpa, weighted_gpa)
     if gpa_choice.drop_key:
@@ -175,18 +166,18 @@ def gpt_summary():
     college_gpa_text = college_avg_gpa if college_avg_gpa is not None else "not publicly available"
 
     # Prepare SAT/ACT lines only if available
-    sat_line = f"Average SAT score at {college} is {avg_sat}.\n" if avg_sat is not None else ""
-    act_line = f"Average ACT score at {college} is {avg_act}.\n" if avg_act is not None else ""
+    sat_line = f"Average SAT score at {college_label} is {avg_sat}.\n" if avg_sat is not None else ""
+    act_line = f"Average ACT score at {college_label} is {avg_act}.\n" if avg_act is not None else ""
 
     user_content = (
-        f"Analyze the student's profile compared to the college '{college}':\n"
+        f"Analyze the student's profile compared to the college '{college_label}':\n"
         f"Stats: {user_stats}\n"
         f"Extracurriculars: {extracurriculars}\n"
         f"Honors: {honors}\n"
         f"Clubs: {clubs}\n"
         f"Intended major: {major}\n"
         f"The student has the following GPA(s): {gpa_to_use}.\n"
-        f"The average GPA at {college} is {college_gpa_text} (may be weighted or unweighted depending on source).\n"
+        f"The average GPA at {college_label} is {college_gpa_text} (may be weighted or unweighted depending on source).\n"
         f"{sat_line}{act_line}"
         "\nTake this into account. "
         "If the college GPA is greater than 4.0, use the weighted GPA for comparison. "
@@ -259,7 +250,8 @@ def gpt_summary():
 @limiter.limit("10 per minute; 150 per day")
 def ask_advice():
     data = request.get_json(silent=True) or {}
-    college = clip(data.get("college", ""), 200)
+    found = find_college(data)
+    college = found.display_name if found else clip(data.get("college", ""), 200)
     major = clip(data.get("major", ""), 200)
     user_stats = clip_stats(data.get("user_stats", {}))
     extracurriculars = clip(data.get("extracurriculars", ""))
@@ -312,13 +304,7 @@ def ask_advice():
 @app.route("/all-colleges", methods=["GET"])
 @limiter.limit("60 per minute")
 def get_all_colleges():
-    try:
-        with open("collegedata_urls_selenium.json") as f:
-            college_data = json.load(f)
-        college_names = list(college_data.keys())
-        return jsonify(college_names)
-    except Exception as e:
-        return jsonify({"error": f"Failed to load colleges: {str(e)}"}), 500
+    return jsonify(COLLEGES.keys())
 
 @app.route("/analyze/stats", methods=["POST"])
 @limiter.limit("20 per minute; 200 per day")
@@ -333,39 +319,14 @@ def analyze_stats():
     if not college_name or not user_stats:
         return jsonify({"error": "Missing college name or user stats"}), 400
 
-    search_url = "https://api.data.gov/ed/collegescorecard/v1/schools"
-    params = {
-        "api_key": COLLEGE_SCORECARD_API_KEY,
-        "school.name": college_name,
-        "fields": "id,school.name",
-        "per_page": 1
-    }
-
-    resp = requests.get(search_url, params=params)
-    if resp.status_code != 200:
-        return jsonify({"error": "Failed to fetch college info"}), 500
-
-    results = resp.json().get("results")
-    if not results:
+    found = find_college(data)
+    if not found or not found.has_data:
         return jsonify({"error": f"College '{college_name}' not found"}), 404
 
-    college_id = results[0].get("id")
-    info_url = "https://api.data.gov/ed/collegescorecard/v1/schools"
-    info_params = {
-        "api_key": COLLEGE_SCORECARD_API_KEY,
-        "id": college_id,
-        "fields": "latest.admissions.admission_rate.overall,latest.admissions.sat_scores.average.overall,latest.admissions.act_scores.midpoint.cumulative"
-    }
-
-    info_resp = requests.get(info_url, params=info_params)
-    if info_resp.status_code != 200:
-        return jsonify({"error": "Failed to fetch admission data"}), 500
-
-    info_data = info_resp.json().get("results", [{}])[0]
-    admission_rate = info_data.get("latest.admissions.admission_rate.overall")
-    print(f"[DEBUG] College: {college_name}, Admission rate: {admission_rate}")
-    avg_sat = scoring.round_sat(info_data.get("latest.admissions.sat_scores.average.overall"))
-    avg_act = info_data.get("latest.admissions.act_scores.midpoint.cumulative")
+    college_id = found.id
+    admission_rate = found.admission_rate
+    avg_sat = scoring.round_sat(found.sat_avg)
+    avg_act = found.act_mid
 
     profile = scoring.expected_profile(admission_rate)
     if profile:
