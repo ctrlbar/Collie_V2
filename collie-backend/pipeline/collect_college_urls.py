@@ -1,9 +1,16 @@
+"""One-off script (2025) that built collegedata_urls.json, the app's college list.
+
+Kept for reference. It needs `pip install selenium` and Chrome, and CollegeData's
+pages have changed since, so it may need updating before it works again.
+"""
+
+import json
+import os
+import time
+
 from selenium import webdriver
 from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.common.by import By
-import json
-import time
-import os
 
 # Setup Chrome options
 options = Options()
@@ -15,7 +22,7 @@ options.add_argument("--window-size=1920,1080")
 driver = webdriver.Chrome(options=options)
 
 url = "https://www.collegedata.com/college-search/"
-filename = "collegedata_urls_selenium.json"
+filename = os.path.join(os.path.dirname(os.path.abspath(__file__)), "collegedata_urls.json")
 
 # Load existing data
 if os.path.exists(filename):

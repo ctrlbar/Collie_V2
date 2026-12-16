@@ -23,6 +23,7 @@ struct AdmissionChancesView: View {
     @State private var isLoading = true
     @State private var gptLoading = false
     @State private var gptError: String?
+    @State private var gptErrorIsRetryable = false
     @State private var alertText: String?
     @State private var showingAlert = false
     @State private var showingWhichAlert: AlertType = .none
@@ -150,10 +151,27 @@ struct AdmissionChancesView: View {
 
     
     private func errorView(_ error: String) -> some View {
-        Text("Error: \(error)")
-            .foregroundColor(.red)
-            .multilineTextAlignment(.center)
-            .padding()
+        VStack(spacing: 16) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 44))
+                .foregroundColor(.orange)
+            Text("We couldn't finish your report")
+                .font(.title3)
+                .fontWeight(.semibold)
+            Text(error)
+                .foregroundColor(.secondary)
+                .multilineTextAlignment(.center)
+            if gptErrorIsRetryable {
+                Button("Try Again") {
+                    isLoading = true
+                    generateGPTRatings()
+                }
+                .font(.headline)
+                .padding(.top, 4)
+            }
+        }
+        .padding()
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
     
     private var mainScrollView: some View {
@@ -332,26 +350,22 @@ struct AdmissionChancesView: View {
 
         fetchRealGPTSummary(
             college: college,
+            collegeIDs: appData.collegeIDs,
             userStats: appData.userStats,
             extracurriculars: appData.extracurriculars,
             honors: appData.honors,
             clubs: appData.clubs,
-            averageGPA: nil,
-            admissionRate: nil,
             major: appData.selectedMajor ?? "N/A"
         ) { result in
-            DispatchQueue.main.async {
-                gptLoading = false
-                isLoading = false
-                switch result {
-                case .success(let summaryResult):
-                    self.summaryResult = summaryResult
-                    self.categoryRatings = summaryResult.categoryRatings
-                    self.overallScore = summaryResult.overallScore
-                    self.overallExplanation = summaryResult.overallExplanation
-                case .failure(let error):
-                    self.gptError = "GPT Error: \(error.localizedDescription)"
-                }
+            gptLoading = false
+            isLoading = false
+            switch result {
+            case .success(let summaryResult):
+                self.summaryResult = summaryResult
+                self.categoryRatings = summaryResult.categoryRatings
+                self.overallScore = summaryResult.overallScore
+                self.overallExplanation = summaryResult.overallExplanation
+                // Ask for a rating only after a report worked, never after an error.
                 if !appData.hasRated {
                     appData.hasRated = true
                     if let windowScene = UIApplication.shared.connectedScenes
@@ -359,6 +373,9 @@ struct AdmissionChancesView: View {
                         AppStore.requestReview(in: windowScene)
                     }
                 }
+            case .failure(let error):
+                self.gptError = error.displayMessage
+                self.gptErrorIsRetryable = error.isRetryable
             }
         }
     }

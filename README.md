@@ -23,17 +23,31 @@ Collie is an iOS app that helps high-school students understand their chances of
 ```mermaid
 flowchart LR
     A[iOS app<br/>SwiftUI] -->|JSON over HTTPS| B[Flask API<br/>collie-backend]
-    B -->|admit rate, SAT/ACT| C[College Scorecard API]
-    B -->|average GPA| D[Selenium scraper<br/>CollegeData]
+    B -->|reads at startup| F[(data/colleges.json)]
     B -->|structured prompt| E[OpenAI<br/>gpt-4o-mini]
     E -->|JSON report| B
     B -->|scores + advice| A
+    subgraph Offline data pipeline
+      P[pipeline/] -->|admit rate, SAT/ACT| C[College Scorecard API]
+    end
+    P -->|builds| F
 ```
 
-1. The app sends the student's profile to the backend.
-2. The backend looks up the school's admit rate and average SAT/ACT from the **College Scorecard API**. It scrapes the average GPA from CollegeData, matching school names with fuzzy search via `rapidfuzz`. If no GPA is found, it estimates one from the school's selectivity.
-3. A structured prompt asks the model to return strict JSON. The backend checks that the response has the required fields and number types before passing it on.
-4. The overall score is capped by the school's selectivity band, then returned to the app.
+1. Ahead of time, the **data pipeline** downloads every school from the College Scorecard API, matches each college in the app's list to its official Scorecard ID, and writes `data/colleges.json`. See [College data pipeline](#college-data-pipeline).
+2. The app sends the student's profile to the backend.
+3. The backend looks the college up in `data/colleges.json` (no outside calls). No public source lists colleges' average GPAs, so it estimates one from the school's selectivity and tells the model it is an estimate.
+4. A structured prompt asks the model to return strict JSON. The backend checks that the response has the required fields and number types before passing it on.
+5. The overall score is capped by the school's selectivity band (`collie/domain/scoring.py`), then returned to the app.
+
+Inside the backend, each request passes through three layers, each depending only on the ones below it:
+
+| Layer | Folder | Job |
+|---|---|---|
+| API | `collie/api/` | Reads HTTP requests, checks input, applies rate limits, turns results and errors into JSON |
+| Services | `collie/services/` | What Collie does: write a report, answer a question, look up a college. No Flask, no JSON |
+| Domain | `collie/domain/`, `collie/prompts.py` | Pure rules: score caps, GPA choice, the student profile, the AI instructions |
+
+The AI client and the college data are passed into `create_app()`, so tests run the real app with a small college list and a fake AI.
 
 ## Tech stack
 
@@ -41,7 +55,7 @@ flowchart LR
 |---|---|
 | iOS app | Swift, SwiftUI, `URLSession`, `UserDefaults` / `@AppStorage` |
 | Backend | Python, Flask, Gunicorn, OpenAI Python SDK |
-| Data | College Scorecard API, Selenium + headless Chromium, BeautifulSoup, rapidfuzz |
+| Data pipeline | College Scorecard API, rapidfuzz |
 | Hosting | Docker on Render |
 
 ## Project structure
@@ -55,50 +69,93 @@ Collie AI/                    SwiftUI app
   ResultView.swift            Full admission report
   GPTChatView.swift           "Ask Collie" chat
   SavedReport*.swift          Saved report model and screens
-  function.swift              App state (AppData) and networking
+  function.swift              App state (AppData) and backend calls
+  APIClient.swift             Shared request code: time limits, readable errors
   APIConfig.swift             Backend URL and optional app key
 collie-backend/
-  app.py                      Flask API
-  gpa_scraper.py              Average-GPA scraper with fuzzy school matching
-  collegescraper.py           One-off script that built the college URL list
-  collegedata_urls_selenium.json  College name → CollegeData URL map
+  app.py                      Entry point: app = create_app()
+  collie/api/                 HTTP layer: /v1 endpoints, original endpoints, shared errors and limits
+  collie/services/            Reports, advice and college facts, independent of HTTP
+  collie/domain/              Scoring rules and the student profile
+  collie/prompts.py           The instructions sent to the AI
+  collie/colleges.py          College data store, loaded from data/colleges.json
+  collie/ai.py                OpenAI calls with a time limit and readable failures
+  collie/errors.py            The one error format and its codes
+  collie/logs.py              JSON request logs with request IDs, no student details
+  data/colleges.json          Built college data (one entry per college in the app)
+  pipeline/                   Offline jobs that build data/colleges.json
+    scorecard.py              Download all schools from College Scorecard
+    match.py                  Match the app's college list to Scorecard IDs
+    build.py                  Combine everything into data/colleges.json
+    overrides.json            Hand-checked matches
+    match_review.csv          Matches a person should check
+    collegedata_urls.json     The app's college list (CollegeData name → URL)
+    collect_college_urls.py   One-off script that built that list
+  docs/api-v1.md              The /v1 contract: fields, errors, limits, rules for changing it
+  tests/                      pytest suite (no real network calls), incl. contract tests
   Dockerfile, Procfile        Deployment
 ```
 
 ## API
 
+The app talks to **version 1** of the API. Full contract: [collie-backend/docs/api-v1.md](collie-backend/docs/api-v1.md).
+
 | Method | Endpoint | Purpose |
 |---|---|---|
-| `GET` | `/all-colleges` | List of supported college names |
-| `POST` | `/analyze/stats` | Admit rate, average SAT/ACT and expected profile for a school |
-| `POST` | `/api/gpt-summary` | Full AI admission report (category scores + overall) |
-| `POST` | `/ask_advice` | Chat answer given the student's profile and a question |
+| `GET` | `/v1/health` | Is the server up |
+| `GET` | `/v1/colleges` | Every college the app offers, with its official ID and name |
+| `GET` | `/v1/colleges/{id}` | A college's admit rate, average SAT/ACT and typical admitted profile |
+| `POST` | `/v1/reports` | Full AI admission report (category scores + overall, and whether the score was capped) |
+| `POST` | `/v1/advice` | Chat answer given the student's profile and a question |
 
-Example request to `/api/gpt-summary`:
+Example request to `/v1/reports`:
 
 ```json
 {
-  "college": "University of Illinois Urbana-Champaign",
+  "college_id": 145637,
   "major": "Computer Science",
-  "user_stats": { "Unweighted GPA": "3.9", "Weighted GPA": "4.4", "SAT Score": "1520" },
+  "stats": { "Unweighted GPA": "3.9", "Weighted GPA": "4.4", "SAT Score": "1520" },
   "extracurriculars": "Robotics captain, hackathon organizer",
   "honors": "AP Scholar with Distinction",
   "clubs": "Math club"
 }
 ```
 
+The original unversioned endpoints (`/all-colleges`, `/analyze/stats`, `/api/gpt-summary`, `/ask_advice`) still work, unchanged, for app versions already installed. `tests/test_legacy_contract.py` checks their responses and AI instructions match what they were before the backend was split into layers.
+
+### Errors
+
+Every failed request returns the same shape, with a message that is safe to show a student:
+
+```json
+{ "error": "The AI took too long to answer. Please try again.", "code": "ai_timeout", "request_id": "3f9c0a1b2c4d" }
+```
+
+| Code | Status | Meaning |
+|---|---|---|
+| `bad_request` | 400 | Missing or invalid input |
+| `unauthorized` | 401 | Missing or wrong app key |
+| `not_found` | 404 | No data for that college (or unknown path) |
+| `too_large` | 413 | Request body over 16 KB |
+| `rate_limited` | 429 | Too many requests from this device |
+| `internal` | 500 | Unexpected server error (details only in the server log) |
+| `ai_unavailable` / `ai_bad_response` | 502 | OpenAI failed, or replied with something unreadable |
+| `ai_busy` | 503 | OpenAI rate limit |
+| `ai_timeout` | 504 | OpenAI took longer than 20 s (one retry) |
+
+`request_id` is also sent as the `X-Request-ID` header and appears on that request's log line. Logs are one JSON line per event: path, status, time taken, college ID and AI token counts. Request bodies, prompts and AI replies are never logged.
+
 ## Running locally
 
 ### Backend
 
-Requires Python 3.11+ and Chrome/Chromium (for the GPA scraper).
+Requires Python 3.11+ and a built `data/colleges.json` (see below).
 
 ```bash
 cd collie-backend
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 export OPENAI_API_KEY=...              # https://platform.openai.com
-export COLLEGE_SCORECARD_API_KEY=...   # free key: https://api.data.gov/signup
 export COLLIE_API_KEY=...              # optional, see "Abuse protection" below
 python app.py                           # serves on http://localhost:5000
 ```
@@ -107,8 +164,30 @@ Or with Docker:
 
 ```bash
 docker build -t collie-backend collie-backend
-docker run -p 10000:10000 -e OPENAI_API_KEY -e COLLEGE_SCORECARD_API_KEY collie-backend
+docker run -p 10000:10000 -e OPENAI_API_KEY collie-backend
 ```
+
+### Tests
+
+The tests use a small made-up college list and replace OpenAI with a fake, so they need no API keys or network access. GitHub Actions runs the same checks on every push and pull request that touches the backend.
+
+```bash
+cd collie-backend
+pip install -r requirements-dev.txt
+ruff check .
+pytest
+```
+
+### College data pipeline
+
+The server never calls College Scorecard or CollegeData while answering a student. Instead these jobs build `data/colleges.json`, which is committed and shipped with the server. Run them from `collie-backend/` with `pip install -r requirements-dev.txt`:
+
+```bash
+COLLEGE_SCORECARD_API_KEY=... python -m pipeline.scorecard   # ~70 requests; free key: https://api.data.gov/signup
+python -m pipeline.build                                      # writes data/colleges.json and pipeline/match_review.csv
+```
+
+Matching is careful rather than clever: exact names first (using the state in the CollegeData link when there is one), then main campuses, then close spellings only when one school clearly wins. Uncertain matches go to `pipeline/match_review.csv`; record a hand-checked answer in `pipeline/overrides.json` (`{"<college key>": <scorecard id or null>}`) and rebuild.
 
 ### iOS app
 

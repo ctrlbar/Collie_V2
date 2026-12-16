@@ -32,6 +32,20 @@ struct UniversitySelectView: View {
                 .cornerRadius(10)
                 .padding(.horizontal)
 
+            if let error = appData.collegesError, appData.allColleges.isEmpty {
+                VStack(spacing: 12) {
+                    Text(error)
+                        .foregroundColor(.secondary)
+                        .multilineTextAlignment(.center)
+                    Button("Try Again") { appData.fetchAllColleges() }
+                        .font(.headline)
+                }
+                .padding()
+            } else if appData.isLoadingColleges && appData.allColleges.isEmpty {
+                ProgressView("Loading colleges...")
+                    .padding()
+            }
+
             // College list
             List(filteredColleges, id: \.self) { college in
                 HStack {

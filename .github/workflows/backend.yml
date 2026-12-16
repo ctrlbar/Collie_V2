@@ -1,0 +1,35 @@
+name: Backend checks
+
+on:
+  push:
+    branches: [main]
+    paths: ["collie-backend/**", ".github/workflows/backend.yml"]
+  pull_request:
+    paths: ["collie-backend/**", ".github/workflows/backend.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: collie-backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"  # matches the Dockerfile
+          cache: pip
+          cache-dependency-path: collie-backend/requirements*.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Lint
+        run: ruff check .
+
+      - name: Test
+        run: pytest -q
