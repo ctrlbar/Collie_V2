@@ -13,4 +13,8 @@ COPY . .
 ENV PORT=10000
 EXPOSE $PORT
 
-CMD gunicorn app:app --bind 0.0.0.0:$PORT
+# One worker process with 8 threads: AI calls mostly wait on the network, so
+# threads let other students' requests run meanwhile. One process keeps the
+# in-memory rate limits accurate. --timeout must exceed the AI time limit
+# (OPENAI_TIMEOUT_SECONDS x (1 + OPENAI_MAX_RETRIES) = 40s by default).
+CMD gunicorn app:app --bind 0.0.0.0:$PORT --workers 1 --threads 8 --timeout 60 --graceful-timeout 30

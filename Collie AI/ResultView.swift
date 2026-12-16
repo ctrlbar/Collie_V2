@@ -22,6 +22,7 @@ struct ResultView: View {
 
     @State private var isLoading = true
     @State private var showContent = false
+    @State private var failed = false
 
     var body: some View {
         VStack(spacing: 30) {
@@ -30,33 +31,16 @@ struct ResultView: View {
                     .progressViewStyle(CircularProgressViewStyle(tint: .blue))
                     .scaleEffect(1.5)
                     .onAppear {
-                        // PRIVACY GUARD: Only transmit user data to the AI backend
-                        // after the user has explicitly granted consent.
-                        // This satisfies Apple Review Guidelines 5.1.1(i) and 5.1.2(i).
-                        guard hasAcceptedAIConsent else {
-                            appData.resultMessage = "AI features require consent. Please restart the app."
-                            isLoading = false
-                            showContent = true
-                            return
-                        }
-                        sendStatsToBackend(college: appData.selectedUniversity ?? "", userStats: appData.userStats) { response in
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                                appData.resultMessage = response
-                                withAnimation(.easeIn(duration: 0.6)) {
-                                    isLoading = false
-                                    showContent = true
-                                }
-                            }
-                        }
+                        checkStats()
                     }
             } else if showContent {
                 VStack(spacing: 24) {
-                    Image(systemName: "checkmark.seal.fill")
+                    Image(systemName: failed ? "exclamationmark.triangle.fill" : "checkmark.seal.fill")
                         .font(.system(size: 64))
-                        .foregroundColor(.green)
+                        .foregroundColor(failed ? .orange : .green)
                         .transition(.scale)
                     
-                    Text("Analysis Complete")
+                    Text(failed ? "Couldn't Check Your Stats" : "Analysis Complete")
                         .font(.largeTitle)
                         .bold()
                         .multilineTextAlignment(.center)
@@ -68,7 +52,14 @@ struct ResultView: View {
                         .foregroundColor(.secondary)
                         .lineSpacing(6)
                         .padding(.horizontal)
-                    
+
+                    if failed {
+                        Button("Try Again") {
+                            showContent = false
+                            isLoading = true
+                        }
+                        .font(.headline)
+                    }
                     Button(action: {
                         NotificationCenter.default.post(name: .goToComparisonSummary, object: nil)
                     }) {
@@ -95,5 +86,35 @@ struct ResultView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding()
+    }
+
+    // PRIVACY GUARD: Only transmit user data to the backend after the user has
+    // explicitly granted consent (Apple Review Guidelines 5.1.1(i) and 5.1.2(i)).
+    private func checkStats() {
+        guard hasAcceptedAIConsent else {
+            appData.resultMessage = "AI features require consent. Please restart the app."
+            failed = true
+            isLoading = false
+            showContent = true
+            return
+        }
+        sendStatsToBackend(college: appData.selectedUniversity ?? "", userStats: appData.userStats) { result in
+            switch result {
+            case .success(let message):
+                appData.resultMessage = message
+                failed = false
+            case .failure(let error) where error.code == "not_found":
+                // Not a failure for the student: the full report still works without school numbers.
+                appData.resultMessage = "We don't have published admissions numbers for this college, so your report will focus on your own profile."
+                failed = false
+            case .failure(let error):
+                appData.resultMessage = error.displayMessage
+                failed = true
+            }
+            withAnimation(.easeIn(duration: 0.6)) {
+                isLoading = false
+                showContent = true
+            }
+        }
     }
 }

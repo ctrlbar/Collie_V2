@@ -12,6 +12,8 @@ class AppData: ObservableObject {
     @Published var selectedMajor: String? = nil
     @Published var gptSummary: String?
     @Published var allColleges: [String] = []
+    @Published var isLoadingColleges = false
+    @Published var collegesError: String? = nil
     @Published var currentSavedReport: SavedReport? = nil
     @Published var hasRated: Bool {
         didSet {
@@ -68,18 +70,17 @@ class AppData: ObservableObject {
     /// PRIVACY NOTE: This call does NOT transmit any user-entered data
     /// and does NOT involve OpenAI. No consent is required for this call.
     func fetchAllColleges() {
-        guard let url = APIConfig.url("/all-colleges") else { return }
-
-        URLSession.shared.dataTask(with: url) { data, response, error in
-            if let data = data,
-               let decoded = try? JSONDecoder().decode([String].self, from: data) {
-                DispatchQueue.main.async {
-                    self.allColleges = decoded.sorted()
-                }
-            } else {
-                print("Failed to decode colleges list")
+        isLoadingColleges = true
+        collegesError = nil
+        APIClient.get("/all-colleges", as: [String].self) { result in
+            self.isLoadingColleges = false
+            switch result {
+            case .success(let colleges):
+                self.allColleges = colleges.sorted()
+            case .failure(let error):
+                self.collegesError = error.displayMessage
             }
-        }.resume()
+        }
     }
 
     /// Validates if all selected stats have valid inputs.
@@ -138,149 +139,28 @@ class AppData: ObservableObject {
 //
 // Data transmitted per call:
 //   sendStatsToBackend:      college, user_stats (GPA, SAT/ACT, class rank, APs)
-//   fetchComparisonData:     college, user_stats
-//   fetchImprovementAdvice:  college, user_stats, extracurriculars, honors, clubs, major
-//   fetchRealGPTSummary:     college, user_stats, extracurriculars, honors, clubs,
-//                            average_gpa, admission_rate, major
+//   fetchRealGPTSummary:     college, user_stats, extracurriculars, honors, clubs, major
 //   sendGPTAdvicePrompt:     college, user_stats, extracurriculars, honors, clubs,
 //                            major, user chat message
 
-/// Sends academic stats to the backend for an initial stats analysis.
+/// Reply from /analyze/stats (only the field the app shows).
+struct StatsResponse: Decodable {
+    let message: String
+}
+
+/// Sends academic stats to the backend for an initial stats check.
 /// Transmits: college name, academic stats dictionary.
-/// Recipient: collie-backend → OpenAI.
-func sendStatsToBackend(college: String, userStats: [String: String], completion: @escaping (String) -> Void) {
-    guard let url = APIConfig.url("/analyze/stats") else {
-        print("Invalid URL")
-        return
-    }
+/// Recipient: collie-backend only (this endpoint does not call OpenAI).
+/// `completion` always runs, on the main thread.
+func sendStatsToBackend(college: String, userStats: [String: String],
+                        completion: @escaping (Result<String, APIError>) -> Void) {
     let payload: [String: Any] = [
         "college": college,
         "user_stats": userStats
     ]
-    var request = URLRequest(url: url)
-    request.httpMethod = "POST"
-    APIConfig.prepare(&request)
-    do {
-        request.httpBody = try JSONSerialization.data(withJSONObject: payload)
-    } catch {
-        print("Error serializing JSON: \(error)")
-        return
+    APIClient.post("/analyze/stats", body: payload, as: StatsResponse.self) { result in
+        completion(result.map(\.message))
     }
-    URLSession.shared.dataTask(with: request) { data, _, error in
-        if let error = error {
-            print("Request error:", error)
-            return
-        }
-        guard let data = data else {
-            print("No data received")
-            return
-        }
-        do {
-            if let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                let message = json["message"] as? String ?? "No message"
-                completion(message)
-            } else {
-                print("Invalid response format")
-            }
-        } catch {
-            print("Failed to decode response:", error)
-        }
-    }.resume()
-}
-
-/// Fetches detailed comparison data for the AdmissionChancesView.
-/// Transmits: college name, academic stats dictionary.
-/// Recipient: collie-backend → OpenAI.
-func fetchComparisonData(college: String, userStats: [String: String], completion: @escaping ([String: Any]?) -> Void) {
-    guard let url = APIConfig.url("/analyze/stats") else {
-        print("Invalid URL")
-        completion(nil)
-        return
-    }
-    let payload: [String: Any] = [
-        "college": college,
-        "user_stats": userStats
-    ]
-    var request = URLRequest(url: url)
-    request.httpMethod = "POST"
-    APIConfig.prepare(&request)
-    do {
-        request.httpBody = try JSONSerialization.data(withJSONObject: payload)
-    } catch {
-        print("Error serializing JSON:", error)
-        completion(nil)
-        return
-    }
-    URLSession.shared.dataTask(with: request) { data, _, error in
-        if let error = error {
-            print("Request error:", error)
-            completion(nil)
-            return
-        }
-        guard let data = data else {
-            print("No data received")
-            completion(nil)
-            return
-        }
-        do {
-            if let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                completion(json)
-            } else {
-                print("Invalid response format")
-                completion(nil)
-            }
-        } catch {
-            print("Failed to decode response:", error)
-            completion(nil)
-        }
-    }.resume()
-}
-
-/// Fetches AI improvement advice.
-/// Transmits: college, user stats, extracurriculars, honors, clubs, major.
-/// Recipient: collie-backend → OpenAI.
-func fetchImprovementAdvice(
-    college: String,
-    message: String,
-    userStats: [String: String],
-    extracurriculars: String,
-    honors: String,
-    clubs: String,
-    major: String?,
-    completion: @escaping (String) -> Void
-) {
-    guard let url = APIConfig.url("/api/gpt-summary") else {
-        completion("Invalid server URL")
-        return
-    }
-
-    let payload: [String: Any] = [
-        "college": college,
-        "user_stats": userStats,
-        "extracurriculars": extracurriculars,
-        "honors": honors,
-        "clubs": clubs,
-        "major": major ?? "N/A"  // <-- pass real major here
-    ]
-
-    var request = URLRequest(url: url)
-    request.httpMethod = "POST"
-    APIConfig.prepare(&request)
-    request.httpBody = try? JSONSerialization.data(withJSONObject: payload)
-
-    URLSession.shared.dataTask(with: request) { data, _, error in
-        guard let data = data, error == nil else {
-            completion("Failed to connect to server.")
-            return
-        }
-
-        if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-           let summary = json["summary"] as? String {
-            completion(summary)
-        } else {
-            completion("Unexpected response from server.")
-        }
-    }.resume()
 }
 
 // MARK: - Models
@@ -308,68 +188,25 @@ struct GPTSummaryResponse: Codable {
 }
 
 /// Fetches the full GPT-generated admission chances summary.
-/// Transmits: college, user stats, extracurriculars, honors, clubs,
-///            average GPA, admission rate, major.
+/// Transmits: college, user stats, extracurriculars, honors, clubs, major.
 /// Recipient: collie-backend → OpenAI.
+/// `completion` always runs, on the main thread.
 func fetchRealGPTSummary(
     college: String,
     userStats: [String: String],
     extracurriculars: String,
     honors: String,
     clubs: String,
-    averageGPA: Double?,
-    admissionRate: Double?,
     major: String?,
-    completion: @escaping (Result<GPTSummaryResponse, Error>) -> Void
+    completion: @escaping (Result<GPTSummaryResponse, APIError>) -> Void
 ) {
-    guard let url = APIConfig.url("/api/gpt-summary") else {
-        completion(.failure(NSError(domain: "", code: -1, userInfo: [NSLocalizedDescriptionKey: "Invalid URL"])))
-        return
-    }
-
-    // Send all user stats as-is, including both GPAs
-    let filteredUserStats = userStats
-
-
-    let payload: [String: Any?] = [
+    let payload: [String: Any] = [
         "college": college,
-        "user_stats": filteredUserStats,
+        "user_stats": userStats,
         "extracurriculars": extracurriculars,
         "honors": honors,
         "clubs": clubs,
-        "average_gpa": averageGPA,
-        "admission_rate": admissionRate,
         "major": major ?? "N/A"
     ]
-
-    var request = URLRequest(url: url)
-    request.httpMethod = "POST"
-    APIConfig.prepare(&request)
-
-    do {
-        request.httpBody = try JSONSerialization.data(withJSONObject: payload.compactMapValues { $0 }, options: [])
-    } catch {
-        completion(.failure(error))
-        return
-    }
-
-    URLSession.shared.dataTask(with: request) { data, _, error in
-        if let error = error {
-            completion(.failure(error))
-            return
-        }
-
-        guard let data = data else {
-            completion(.failure(NSError(domain: "", code: -1, userInfo: [NSLocalizedDescriptionKey: "No data received"])))
-            return
-        }
-
-        do {
-            let decodedResponse = try JSONDecoder().decode(GPTSummaryResponse.self, from: data)
-            completion(.success(decodedResponse))
-        } catch {
-            print("Decoding error:", error)
-            completion(.failure(error))
-        }
-    }.resume()
+    APIClient.post("/api/gpt-summary", body: payload, as: GPTSummaryResponse.self, completion: completion)
 }

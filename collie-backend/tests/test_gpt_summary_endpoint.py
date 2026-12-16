@@ -136,7 +136,9 @@ def test_unknown_college_still_gets_uncapped_report(fakes, http):
 
 def test_non_numeric_overall_score_is_rejected(fakes, http):
     fakes["reply"] = {**model_reply(), "overallScore": "high"}
-    assert http.post("/api/gpt-summary", json=PROFILE).status_code == 500
+    resp = http.post("/api/gpt-summary", json=PROFILE)
+    assert resp.status_code == 502
+    assert resp.get_json()["code"] == "ai_bad_response"
 
 
 def test_missing_body_is_rejected(fakes, http):

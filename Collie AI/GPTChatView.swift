@@ -150,11 +150,9 @@ struct GPTChatView: View {
             majorCategory: appData.selectedCategory ?? "",
             prompt: text
         ) { result in
-            DispatchQueue.main.async {
-                // Append GPT response
-                messages.append(ChatMessage(text: result, isUser: false))
-                isLoading = false
-            }
+            // Runs on the main thread (APIClient guarantees it).
+            messages.append(ChatMessage(text: result, isUser: false))
+            isLoading = false
         }
     }
 
@@ -168,11 +166,6 @@ struct GPTChatView: View {
         prompt: String,
         completion: @escaping (String) -> Void
     ) {
-        guard let url = APIConfig.url("/ask_advice") else {
-            completion("Invalid backend URL.")
-            return
-        }
-
         let payload: [String: Any] = [
             "college": college,
             "user_stats": userStats,
@@ -183,36 +176,14 @@ struct GPTChatView: View {
             "question": prompt  // backend expects "question"
         ]
 
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        APIConfig.prepare(&request)
-
-        do {
-            request.httpBody = try JSONSerialization.data(withJSONObject: payload)
-        } catch {
-            completion("Failed to encode request.")
-            return
+        APIClient.post("/ask_advice", body: payload, as: AdviceResponse.self) { result in
+            switch result {
+            case .success(let response):
+                completion(response.advice)
+            case .failure(let error):
+                completion(error.displayMessage)
+            }
         }
-
-        URLSession.shared.dataTask(with: request) { data, _, error in
-            if let error = error {
-                completion("Error: \(error.localizedDescription)")
-                return
-            }
-            guard let data = data else {
-                completion("No data received from server.")
-                return
-            }
-
-            // Decode JSON advice response
-            if let adviceResponse = try? JSONDecoder().decode(AdviceResponse.self, from: data) {
-                completion(adviceResponse.advice)
-            } else if let responseString = String(data: data, encoding: .utf8) {
-                completion(responseString)
-            } else {
-                completion("Unable to decode server response.")
-            }
-        }.resume()
     }
 }
 

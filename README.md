@@ -59,12 +59,16 @@ Collie AI/                    SwiftUI app
   ResultView.swift            Full admission report
   GPTChatView.swift           "Ask Collie" chat
   SavedReport*.swift          Saved report model and screens
-  function.swift              App state (AppData) and networking
+  function.swift              App state (AppData) and backend calls
+  APIClient.swift             Shared request code: time limits, readable errors
   APIConfig.swift             Backend URL and optional app key
 collie-backend/
   app.py                      Flask API
   collie/domain/scoring.py    Scoring rules: score caps, expected profile, GPA choice
   collie/colleges.py          College data store, loaded from data/colleges.json
+  collie/ai.py                OpenAI calls with a time limit and readable failures
+  collie/errors.py            The one error format and its codes
+  collie/logs.py              JSON request logs with request IDs, no student details
   data/colleges.json          Built college data (one entry per college in the app)
   pipeline/                   Offline jobs that build data/colleges.json
     scorecard.py              Download all schools from College Scorecard
@@ -99,6 +103,28 @@ Example request to `/api/gpt-summary`:
   "clubs": "Math club"
 }
 ```
+
+### Errors
+
+Every failed request returns the same shape, with a message that is safe to show a student:
+
+```json
+{ "error": "The AI took too long to answer. Please try again.", "code": "ai_timeout", "request_id": "3f9c0a1b2c4d" }
+```
+
+| Code | Status | Meaning |
+|---|---|---|
+| `bad_request` | 400 | Missing or invalid input |
+| `unauthorized` | 401 | Missing or wrong app key |
+| `not_found` | 404 | No data for that college (or unknown path) |
+| `too_large` | 413 | Request body over 16 KB |
+| `rate_limited` | 429 | Too many requests from this device |
+| `internal` | 500 | Unexpected server error (details only in the server log) |
+| `ai_unavailable` / `ai_bad_response` | 502 | OpenAI failed, or replied with something unreadable |
+| `ai_busy` | 503 | OpenAI rate limit |
+| `ai_timeout` | 504 | OpenAI took longer than 20 s (one retry) |
+
+`request_id` is also sent as the `X-Request-ID` header and appears on that request's log line. Logs are one JSON line per event: path, status, time taken, college ID and AI token counts. Request bodies, prompts and AI replies are never logged.
 
 ## Running locally
 

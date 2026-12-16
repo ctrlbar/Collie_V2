@@ -1,25 +1,29 @@
 import hmac
-import json
+import logging
 import os
 from pathlib import Path
 
 from flask import Flask, jsonify, request
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
-from openai import OpenAI
+from werkzeug.exceptions import HTTPException
 from werkzeug.middleware.proxy_fix import ProxyFix
 
+from collie import ai, errors, logs
 from collie.colleges import College, CollegeStore
 from collie.domain import scoring
 
 app = Flask(__name__)
+# First, so every request (even a rejected one) gets an ID and a log line.
+logs.setup(app)
+log = logging.getLogger("collie.app")
 # Render (and most hosts) sit behind one proxy; trust its X-Forwarded-For so
 # rate limits apply per client IP instead of to the proxy.
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1)
 # Reject oversized request bodies before they reach the OpenAI calls.
 app.config["MAX_CONTENT_LENGTH"] = 16 * 1024
 
-client = OpenAI()
+client = ai.make_client()
 
 # ---------------------------------------------------------------------------
 # Abuse protection
@@ -58,18 +62,41 @@ def require_app_key():
         return None
     sent = request.headers.get("X-API-Key", "")
     if not hmac.compare_digest(sent.encode(), APP_API_KEY.encode()):
-        return jsonify({"error": "Unauthorized"}), 401
+        raise errors.ApiError(401, errors.UNAUTHORIZED, "This app version isn't allowed. Please update Collie.")
     return None
 
 
-@app.errorhandler(429)
-def rate_limited(e):
-    return jsonify({"error": "Too many requests. Please try again in a little while."}), 429
+# ---------------------------------------------------------------------------
+# Errors: every failure returns {"error", "code", "request_id"} (see collie/errors.py)
+# ---------------------------------------------------------------------------
+def error_response(status: int, code: str, message: str):
+    body = {"error": message, "code": code, "request_id": logs.current_request_id()}
+    return jsonify(body), status
 
 
-@app.errorhandler(413)
-def too_large(e):
-    return jsonify({"error": "Request too large."}), 413
+@app.errorhandler(errors.ApiError)
+def api_error(e: errors.ApiError):
+    return error_response(e.status, e.code, e.message)
+
+
+HTTP_ERRORS = {
+    404: (errors.NOT_FOUND, "That page doesn't exist."),
+    405: (errors.BAD_REQUEST, "That request method isn't supported here."),
+    413: (errors.TOO_LARGE, "Request too large."),
+    429: (errors.RATE_LIMITED, "Too many requests. Please try again in a little while."),
+}
+
+
+@app.errorhandler(HTTPException)
+def http_error(e: HTTPException):
+    code, message = HTTP_ERRORS.get(e.code, (errors.BAD_REQUEST, "The request couldn't be handled."))
+    return error_response(e.code or 500, code, message)
+
+
+@app.errorhandler(Exception)
+def unexpected_error(e: Exception):
+    log.exception("unhandled error")  # the full traceback stays in the server log
+    return error_response(500, errors.INTERNAL, "Something went wrong on our side. Please try again.")
 
 
 def clip(value, limit=MAX_FIELD_CHARS):
@@ -110,7 +137,7 @@ SYSTEM_PROMPT_CHATBOT = {
 }
 
 # College data is built ahead of time (see pipeline/) and loaded once here.
-# No request calls College Scorecard or CollegeData.
+# No request calls College Scorecard.
 COLLEGES_PATH = os.getenv("COLLIE_COLLEGES_PATH", str(Path(__file__).parent / "data" / "colleges.json"))
 COLLEGES = CollegeStore.from_file(COLLEGES_PATH)
 
@@ -123,12 +150,35 @@ def find_college(data: dict) -> College | None:
     return COLLEGES.find(key=clip(data.get("college"), 200))
 
 
+def check_summary(reply: dict):
+    """The parts of a summary reply, or AI_BAD_RESPONSE_ERROR if it isn't shaped right."""
+    category_ratings = reply.get("categoryRatings")
+    overall_score = reply.get("overallScore")
+    overall_explanation = reply.get("overallExplanation")
+    is_number = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)  # noqa: E731
+    ok = (
+        is_number(overall_score)
+        and isinstance(overall_explanation, str)
+        and isinstance(category_ratings, list)
+        and all(
+            isinstance(item, dict)
+            and all(k in item for k in ("title", "score", "explanation"))
+            and is_number(item["score"])
+            for item in category_ratings
+        )
+    )
+    if not ok:
+        log.warning("ai summary had the wrong shape")
+        raise errors.AI_BAD_RESPONSE_ERROR
+    return category_ratings, overall_score, overall_explanation
+
+
 @app.route("/api/gpt-summary", methods=["POST"])
 @limiter.limit("5 per minute; 40 per day")
 def gpt_summary():
     data = request.get_json(silent=True)
-    if not data:
-        return jsonify({"error": "No data received"}), 400
+    if not isinstance(data, dict) or not data:
+        raise errors.bad_request("No data received.")
 
     college = clip(data.get("college"), 200) or None
     user_stats = clip_stats(data.get("user_stats")) or None
@@ -138,11 +188,12 @@ def gpt_summary():
     major = clip(data.get("major", "N/A"), 200)
 
     if not college or not user_stats:
-        return jsonify({"error": "Missing college or user_stats"}), 400
+        raise errors.bad_request("Missing college or user_stats.")
 
     # An unknown or unmatched college still gets a report, just without
     # school-specific numbers (and so without a selectivity cap).
     found = find_college(data)
+    logs.add_fields(college_id=found.id if found else None)
     if found and found.has_data:
         college_label = found.display_name
         admission_rate = found.admission_rate
@@ -197,50 +248,8 @@ def gpt_summary():
         {"role": "user", "content": user_content}
     ]
 
-    try:
-        response = client.chat.completions.create(
-            model="gpt-4o-mini",
-            messages=messages,
-            temperature=0,
-            max_tokens=700,
-        )
-    except Exception as e:
-        return jsonify({"error": f"OpenAI API error: {str(e)}"}), 500
-
-    content = response.choices[0].message.content.strip()
-    if content.startswith("```json") and content.endswith("```"):
-        content = content[7:-3].strip()
-    elif content.startswith("```") and content.endswith("```"):
-        content = content[3:-3].strip()
-
-    print("[DEBUG] GPT Response:\n", content)
-
-    try:
-        data = json.loads(content)
-        if not all(k in data for k in ("categoryRatings", "overallScore", "overallExplanation")):
-            raise ValueError("Missing required keys in GPT response")
-        
-        category_ratings = data["categoryRatings"]
-        overall_score = data["overallScore"]
-        overall_explanation = data["overallExplanation"]
-
-        if not isinstance(overall_score, (int, float)) or isinstance(overall_score, bool):
-            raise ValueError("overallScore is not a number")
-
-        if not isinstance(category_ratings, list):
-            raise ValueError("categoryRatings is not a list")
-
-        for item in category_ratings:
-            if not all(k in item for k in ("title", "score", "explanation")):
-                raise ValueError("Missing keys in category rating item")
-            if not isinstance(item["score"], (int, float)):
-                raise ValueError("Score is not a number")
-
-    except Exception as e:
-        return jsonify({
-            "error": f"Failed to parse GPT response JSON: {str(e)}",
-            "raw_response": content
-        }), 500
+    reply = ai.ask_for_json(client, messages, temperature=0, max_tokens=700, purpose="summary")
+    category_ratings, overall_score, overall_explanation = check_summary(reply)
 
     # Cap the AI's estimate by how selective the school really is.
     final_score = scoring.cap_overall_score(overall_score, admission_rate)
@@ -256,8 +265,11 @@ def gpt_summary():
 @app.route("/ask_advice", methods=["POST"])
 @limiter.limit("10 per minute; 150 per day")
 def ask_advice():
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        data = {}
     found = find_college(data)
+    logs.add_fields(college_id=found.id if found else None)
     college = found.display_name if found else clip(data.get("college", ""), 200)
     major = clip(data.get("major", ""), 200)
     user_stats = clip_stats(data.get("user_stats", {}))
@@ -267,7 +279,7 @@ def ask_advice():
     question = clip(data.get("question", ""))
 
     if not question:
-        return jsonify({"error": "No question provided"}), 400
+        raise errors.bad_request("No question provided.")
 
     user_prompt = (
         f"College: {college}\n"
@@ -281,32 +293,12 @@ def ask_advice():
     )
 
     messages = [SYSTEM_PROMPT_CHATBOT, {"role": "user", "content": user_prompt}]
+    reply = ai.ask_for_json(client, messages, temperature=0.7, max_tokens=500, purpose="advice")
+    advice = reply.get("advice")
+    if not isinstance(advice, str) or not advice.strip():
+        raise errors.AI_BAD_RESPONSE_ERROR
+    return jsonify({"advice": advice})
 
-    try:
-        response = client.chat.completions.create(
-            model="gpt-4o-mini",
-            messages=messages,
-            temperature=0.7,
-            max_tokens=500,
-        )
-        content = response.choices[0].message.content.strip()
-
-        if content.startswith("```json") and content.endswith("```"):
-            content = content[7:-3].strip()
-        elif content.startswith("```") and content.endswith("```"):
-            content = content[3:-3].strip()
-
-        advice_json = json.loads(content)
-        if "advice" not in advice_json:
-            raise ValueError("Missing 'advice' in GPT response")
-
-        return jsonify(advice_json)
-
-    except Exception as e:
-        return jsonify({
-            "error": f"Failed to process GPT response: {str(e)}",
-            "raw_response": content if 'content' in locals() else ""
-        }), 500
 
 @app.route("/all-colleges", methods=["GET"])
 @limiter.limit("60 per minute")
@@ -317,18 +309,19 @@ def get_all_colleges():
 @limiter.limit("20 per minute; 200 per day")
 def analyze_stats():
     data = request.get_json(silent=True)
-    if not data:
-        return jsonify({"error": "No data received"}), 400
+    if not isinstance(data, dict) or not data:
+        raise errors.bad_request("No data received.")
 
     college_name = clip(data.get("college"), 200) or None
     user_stats = clip_stats(data.get("user_stats")) or None
 
     if not college_name or not user_stats:
-        return jsonify({"error": "Missing college name or user stats"}), 400
+        raise errors.bad_request("Missing college name or user stats.")
 
     found = find_college(data)
+    logs.add_fields(college_id=found.id if found else None)
     if not found or not found.has_data:
-        return jsonify({"error": f"College '{college_name}' not found"}), 404
+        raise errors.not_found("We don't have data for that college yet.")
 
     college_id = found.id
     admission_rate = found.admission_rate
