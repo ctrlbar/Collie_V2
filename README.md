@@ -59,6 +59,8 @@ Collie AI/                    SwiftUI app
   APIConfig.swift             Backend URL and optional app key
 collie-backend/
   app.py                      Flask API
+  collie/domain/scoring.py    Scoring rules: score caps, expected profile, GPA choice
+  tests/                      pytest suite (no real network calls)
   gpa_scraper.py              Average-GPA scraper with fuzzy school matching
   collegescraper.py           One-off script that built the college URL list
   collegedata_urls_selenium.json  College name → CollegeData URL map
@@ -108,6 +110,17 @@ Or with Docker:
 ```bash
 docker build -t collie-backend collie-backend
 docker run -p 10000:10000 -e OPENAI_API_KEY -e COLLEGE_SCORECARD_API_KEY collie-backend
+```
+
+### Tests
+
+The tests replace College Scorecard, the GPA scraper and OpenAI with fakes, so they need no API keys or network access. GitHub Actions runs the same checks on every push and pull request that touches the backend.
+
+```bash
+cd collie-backend
+pip install -r requirements-dev.txt
+ruff check .
+pytest
 ```
 
 ### iOS app

@@ -1,9 +1,10 @@
+import json
+import os
+import time
+
 from selenium import webdriver
 from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.common.by import By
-import json
-import time
-import os
 
 # Setup Chrome options
 options = Options()

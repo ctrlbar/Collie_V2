@@ -1,10 +1,11 @@
+import json
+import re
+import time
+
+from rapidfuzz import fuzz, process
 from selenium import webdriver
 from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.common.by import By
-from rapidfuzz import process, fuzz
-import json
-import time
-import re
 
 # Load your JSON of college name-to-URL
 with open("collegedata_urls_selenium.json") as f:
@@ -50,7 +51,7 @@ def scrape_college_gpa(user_input: str) -> dict:
     try:
         try:
             driver.find_element(By.ID, 'onetrust-accept-btn-handler').click()
-        except:
+        except Exception:
             pass
 
         time.sleep(3)

@@ -1,14 +1,16 @@
 import hmac
+import json
 import os
-from flask import Flask, request, jsonify
+
+import requests
+from flask import Flask, jsonify, request
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from openai import OpenAI
 from werkzeug.middleware.proxy_fix import ProxyFix
-import requests
-import json
+
+from collie.domain import scoring
 from gpa_scraper import scrape_college_gpa
-import random
 
 app = Flask(__name__)
 # Render (and most hosts) sit behind one proxy; trust its X-Forwarded-For so
@@ -143,8 +145,7 @@ def gpt_summary():
         info_resp = requests.get(info_url, params=info_params)
         info_data = info_resp.json().get("results", [{}])[0]
         admission_rate = info_data.get("latest.admissions.admission_rate.overall")
-        raw_avg_sat = info_data.get("latest.admissions.sat_scores.average.overall")
-        avg_sat = round(raw_avg_sat / 10) * 10 if raw_avg_sat is not None else None
+        avg_sat = scoring.round_sat(info_data.get("latest.admissions.sat_scores.average.overall"))
         avg_act = info_data.get("latest.admissions.act_scores.midpoint.cumulative")
     else:
         admission_rate = None
@@ -155,93 +156,25 @@ def gpt_summary():
     if not college or not user_stats:
         return jsonify({"error": "Missing college or user_stats"}), 400
 
-    uw_gpa_str = user_stats.get("Unweighted GPA")
-    w_gpa_str = user_stats.get("Weighted GPA")
+    unweighted_gpa = scoring.parse_gpa(user_stats.get("Unweighted GPA"))
+    weighted_gpa = scoring.parse_gpa(user_stats.get("Weighted GPA"))
 
     try:
-        unweighted_gpa = float(uw_gpa_str) if uw_gpa_str else None
-    except ValueError:
-        unweighted_gpa = None
-
-    try:
-        weighted_gpa = float(w_gpa_str) if w_gpa_str else None
-    except ValueError:
-        weighted_gpa = None
-
-    try:
-        scraped_gpa_result = scrape_college_gpa(college)
-        scraped_gpa = scraped_gpa_result.get("gpa")
-        scraped_gpa = float(scraped_gpa)
+        scraped_gpa = float(scrape_college_gpa(college).get("gpa"))
     except Exception as e:
         print(f"[DEBUG] scrape_college_gpa error or invalid GPA: {e}")
         scraped_gpa = None
 
-    if scraped_gpa is None or (
-        isinstance(scraped_gpa, str) and (
-            "error" in scraped_gpa.lower() or
-            "not found" in scraped_gpa.lower()
-        )
-    ):
-        search_url = "https://api.data.gov/ed/collegescorecard/v1/schools"
-        params = {
-            "api_key": COLLEGE_SCORECARD_API_KEY,
-            "school.name": college,
-            "fields": "id,school.name",
-            "per_page": 1
-        }
+    # No real average GPA: estimate one from the school's selectivity.
+    college_avg_gpa = scraped_gpa if scraped_gpa is not None else scoring.estimate_average_gpa(admission_rate)
 
-        resp = requests.get(search_url, params=params)
-        results = resp.json().get("results")
-        if results:
-            college_id = results[0].get("id")
-            info_url = "https://api.data.gov/ed/collegescorecard/v1/schools"
-            info_params = {
-                "api_key": COLLEGE_SCORECARD_API_KEY,
-                "id": college_id,
-                "fields": "latest.admissions.admission_rate.overall"
-            }
+    gpa_choice = scoring.choose_gpa_for_comparison(college_avg_gpa, unweighted_gpa, weighted_gpa)
+    if gpa_choice.drop_key:
+        user_stats.pop(gpa_choice.drop_key, None)
+    gpa_to_use = gpa_choice.label
+    college_gpa_text = college_avg_gpa if college_avg_gpa is not None else "not publicly available"
 
-            info_resp = requests.get(info_url, params=info_params)
-            info_data = info_resp.json().get("results", [{}])[0]
-            admission_rate = info_data.get("latest.admissions.admission_rate.overall")
-
-            if admission_rate is not None:
-                if admission_rate < 0.15:
-                    scraped_gpa = 4.2
-                elif admission_rate < 0.40:
-                    scraped_gpa = 4.0
-                else:
-                    scraped_gpa = 3.7
-            else:
-                scraped_gpa = "not publicly available"
-        else:
-            scraped_gpa = "not publicly available"
-
-    if isinstance(scraped_gpa, str):
-        try:
-            scraped_gpa = float(scraped_gpa)
-        except ValueError:
-            scraped_gpa = "not publicly available"
-
-    # === GPA Filtering Logic ===
-    if isinstance(scraped_gpa, float):
-        if scraped_gpa > 4.0:
-            if weighted_gpa is not None:
-                user_stats.pop("Unweighted GPA", None)
-                gpa_to_use = f"Weighted GPA: {weighted_gpa} (on a 5.0 scale)"
-            else:
-                gpa_to_use = "Weighted GPA: unknown"
-        else:
-            if unweighted_gpa is not None:
-                user_stats.pop("Weighted GPA", None)
-                gpa_to_use = f"Unweighted GPA: {unweighted_gpa}"
-            else:
-                gpa_to_use = "Unweighted GPA: unknown"
-    else:
-        gpa_to_use = f"Unweighted GPA: {unweighted_gpa if unweighted_gpa is not None else 'unknown'}, " \
-                     f"Weighted GPA: {weighted_gpa if weighted_gpa is not None else 'unknown'}"
-
-        # Prepare SAT/ACT lines only if available
+    # Prepare SAT/ACT lines only if available
     sat_line = f"Average SAT score at {college} is {avg_sat}.\n" if avg_sat is not None else ""
     act_line = f"Average ACT score at {college} is {avg_act}.\n" if avg_act is not None else ""
 
@@ -253,7 +186,7 @@ def gpt_summary():
         f"Clubs: {clubs}\n"
         f"Intended major: {major}\n"
         f"The student has the following GPA(s): {gpa_to_use}.\n"
-        f"The average GPA at {college} is {scraped_gpa} (may be weighted or unweighted depending on source).\n"
+        f"The average GPA at {college} is {college_gpa_text} (may be weighted or unweighted depending on source).\n"
         f"{sat_line}{act_line}"
         "\nTake this into account. "
         "If the college GPA is greater than 4.0, use the weighted GPA for comparison. "
@@ -293,6 +226,9 @@ def gpt_summary():
         overall_score = data["overallScore"]
         overall_explanation = data["overallExplanation"]
 
+        if not isinstance(overall_score, (int, float)) or isinstance(overall_score, bool):
+            raise ValueError("overallScore is not a number")
+
         if not isinstance(category_ratings, list):
             raise ValueError("categoryRatings is not a list")
 
@@ -308,30 +244,9 @@ def gpt_summary():
             "raw_response": content
         }), 500
 
-        # === Cap logic based on admission_rate ===
-    final_score = overall_score
+    # Cap the AI's estimate by how selective the school really is.
+    final_score = scoring.cap_overall_score(overall_score, admission_rate)
 
-    # === Cap logic based on admission_rate with variability ===
-    final_score = overall_score
-
-    if admission_rate is not None:
-        if admission_rate < 0.05:   # ultra-selective (Ivy/MIT/Stanford)
-            cap = 5 + random.randint(0, 1)      # 5–6%
-        elif admission_rate < 0.10: # very selective
-            cap = 10 + random.randint(0, 3)     # 10–13%
-        elif admission_rate < 0.20: # selective
-            cap = 20 + random.randint(0, 5)     # 20–25%
-        elif admission_rate < 0.40: # moderately selective
-            cap = 40 + random.randint(0, 5)     # 40–45%
-        else:                       # high admit rate, let GPT decide
-            cap = None
-
-        if cap is not None:
-            final_score = min(overall_score, cap)
-        # else: keep GPT's output as-is
-
-
-            
     # Return capped or raw score
     return jsonify({
         "college": college,
@@ -449,36 +364,16 @@ def analyze_stats():
     info_data = info_resp.json().get("results", [{}])[0]
     admission_rate = info_data.get("latest.admissions.admission_rate.overall")
     print(f"[DEBUG] College: {college_name}, Admission rate: {admission_rate}")
-    raw_avg_sat = info_data.get("latest.admissions.sat_scores.average.overall")
-    avg_sat = round(raw_avg_sat / 10) * 10 if raw_avg_sat is not None else None
+    avg_sat = scoring.round_sat(info_data.get("latest.admissions.sat_scores.average.overall"))
     avg_act = info_data.get("latest.admissions.act_scores.midpoint.cumulative")
 
-
-    estimated_gpa = None
-    estimated_sat = avg_sat
-    estimated_act = avg_act
-    expected_class_rank_percentile = None
-    expected_num_aps = None
-
-    if admission_rate is not None:
-        if admission_rate < 0.15:
-            estimated_gpa = 4.2
-            estimated_sat = estimated_sat or 1450
-            expected_class_rank_percentile = "top 5%"
-            expected_num_aps = "10+"
-        elif admission_rate < 0.40:
-            estimated_gpa = 4.0
-            estimated_sat = estimated_sat or 1300
-            expected_class_rank_percentile = "top 10–20%"
-            expected_num_aps = "6–9"
-        else:
-            estimated_gpa = 3.7
-            estimated_sat = estimated_sat or 1150
-            expected_class_rank_percentile = "top 30–40%"
-            expected_num_aps = "3–5"
+    profile = scoring.expected_profile(admission_rate)
+    if profile:
+        estimated_gpa = profile.gpa
+        expected_class_rank_percentile = profile.class_rank_percentile
+        expected_num_aps = profile.num_aps
     else:
         estimated_gpa = "unknown"
-        estimated_sat = estimated_sat or "unknown"
         expected_class_rank_percentile = "unknown"
         expected_num_aps = "unknown"
 
