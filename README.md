@@ -29,14 +29,13 @@ flowchart LR
     B -->|scores + advice| A
     subgraph Offline data pipeline
       P[pipeline/] -->|admit rate, SAT/ACT| C[College Scorecard API]
-      P -->|average GPA| D[CollegeData]
     end
     P -->|builds| F
 ```
 
-1. Ahead of time, the **data pipeline** downloads every school from the College Scorecard API, matches each college in the app's list to its official Scorecard ID, collects average GPAs from CollegeData, and writes `data/colleges.json`. See [College data pipeline](#college-data-pipeline).
+1. Ahead of time, the **data pipeline** downloads every school from the College Scorecard API, matches each college in the app's list to its official Scorecard ID, and writes `data/colleges.json`. See [College data pipeline](#college-data-pipeline).
 2. The app sends the student's profile to the backend.
-3. The backend looks the college up in `data/colleges.json` (no outside calls). If there is no collected GPA, it estimates one from the school's selectivity.
+3. The backend looks the college up in `data/colleges.json` (no outside calls). No public source lists colleges' average GPAs, so it estimates one from the school's selectivity and tells the model it is an estimate.
 4. A structured prompt asks the model to return strict JSON. The backend checks that the response has the required fields and number types before passing it on.
 5. The overall score is capped by the school's selectivity band (`collie/domain/scoring.py`), then returned to the app.
 
@@ -46,7 +45,7 @@ flowchart LR
 |---|---|
 | iOS app | Swift, SwiftUI, `URLSession`, `UserDefaults` / `@AppStorage` |
 | Backend | Python, Flask, Gunicorn, OpenAI Python SDK |
-| Data pipeline | College Scorecard API, Selenium + headless Chrome, rapidfuzz |
+| Data pipeline | College Scorecard API, rapidfuzz |
 | Hosting | Docker on Render |
 
 ## Project structure
@@ -70,7 +69,6 @@ collie-backend/
   pipeline/                   Offline jobs that build data/colleges.json
     scorecard.py              Download all schools from College Scorecard
     match.py                  Match the app's college list to Scorecard IDs
-    gpas.py, gpa_scraper.py   Collect average GPAs from CollegeData
     build.py                  Combine everything into data/colleges.json
     overrides.json            Hand-checked matches
     match_review.csv          Matches a person should check
@@ -126,7 +124,7 @@ docker run -p 10000:10000 -e OPENAI_API_KEY collie-backend
 
 ### Tests
 
-The tests replace College Scorecard, the GPA scraper and OpenAI with fakes, so they need no API keys or network access. GitHub Actions runs the same checks on every push and pull request that touches the backend.
+The tests use a small made-up college list and replace OpenAI with a fake, so they need no API keys or network access. GitHub Actions runs the same checks on every push and pull request that touches the backend.
 
 ```bash
 cd collie-backend
@@ -141,7 +139,6 @@ The server never calls College Scorecard or CollegeData while answering a studen
 
 ```bash
 COLLEGE_SCORECARD_API_KEY=... python -m pipeline.scorecard   # ~70 requests; free key: https://api.data.gov/signup
-python -m pipeline.gpas --limit 20                            # optional; needs Chrome. Without --limit it takes hours
 python -m pipeline.build                                      # writes data/colleges.json and pipeline/match_review.csv
 ```
 

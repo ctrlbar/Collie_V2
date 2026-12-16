@@ -2,7 +2,7 @@
 
 It comes from data/colleges.json, built ahead of time by the pipeline
 (``python -m pipeline.build``). The server loads it once at startup and never
-calls College Scorecard or CollegeData during a student's request.
+calls College Scorecard during a student's request.
 """
 
 from __future__ import annotations
@@ -24,7 +24,6 @@ class College:
     admission_rate: float | None
     sat_avg: float | None
     act_mid: float | None
-    avg_gpa: float | None          # collected from CollegeData ahead of time
 
     @property
     def has_data(self) -> bool:

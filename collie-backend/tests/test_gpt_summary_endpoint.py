@@ -37,7 +37,7 @@ def model_reply(overall_score=80):
 
 def college(**changes):
     base = dict(key=STANFORD_KEY, id=243744, name="Stanford University", city="Stanford", state="CA",
-                admission_rate=0.04, sat_avg=1512, act_mid=34, avg_gpa=4.18)
+                admission_rate=0.04, sat_avg=1512, act_mid=34)
     return College(**{**base, **changes})
 
 
@@ -100,12 +100,25 @@ def test_weighted_school_gpa_puts_weighted_gpa_in_prompt(fakes, http):
     assert "Unweighted GPA" not in prompt
 
 
-def test_missing_gpa_falls_back_to_selectivity_estimate(fakes, http):
-    fakes["use_college"](avg_gpa=None, admission_rate=0.30)  # estimate 4.0, so compare unweighted
+def test_college_gpa_is_labelled_as_an_estimate(fakes, http):
     http.post("/api/gpt-summary", json=PROFILE)
     prompt = fakes["prompts"][-1]
-    assert "The average GPA at Stanford University is 4.0 " in prompt
+    assert "No published average GPA is available for Stanford University" in prompt
+    assert "about a 4.2 GPA. This is an estimate" in prompt
+
+
+def test_estimate_of_four_or_less_compares_unweighted_gpa(fakes, http):
+    fakes["use_college"](admission_rate=0.30)  # estimate 4.0
+    http.post("/api/gpt-summary", json=PROFILE)
+    prompt = fakes["prompts"][-1]
+    assert "about a 4.0 GPA" in prompt
     assert "Unweighted GPA: 3.9" in prompt
+
+
+def test_unknown_college_gpa_is_not_available(fakes, http):
+    body = {**PROFILE, "college": "unknown college (Unknown-College)"}
+    http.post("/api/gpt-summary", json=body)
+    assert "The average GPA at unknown college is not publicly available." in fakes["prompts"][-1]
 
 
 def test_college_id_is_accepted(fakes, http):

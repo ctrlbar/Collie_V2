@@ -23,18 +23,16 @@ SCORECARD = {
     ],
 }
 
-GPAS = {"trinity college (Trinity-College)": {"gpa": 3.6, "fetched_at": "2026-12-01T00:00:00+00:00"}}
 
-
-def test_build_combines_matches_numbers_and_gpas():
-    data, review = build(URLS, SCORECARD, {}, GPAS)
+def test_build_combines_matches_and_numbers():
+    data, review = build(URLS, SCORECARD, {})
     by_key = {c["key"]: c for c in data["colleges"]}
 
     uw = by_key["university of washington (University-of-Washington)"]
     assert (uw["id"], uw["admission_rate"], uw["match"]) == (236948, 0.43, "campus-largest")
 
     trinity = by_key["trinity college (Trinity-College)"]
-    assert (trinity["id"], trinity["state"], trinity["avg_gpa"]) == (130590, "CT", 3.6)
+    assert (trinity["id"], trinity["state"], trinity["sat_avg"]) == (130590, "CT", 1430)
 
     hogwarts = by_key["hogwarts (Hogwarts)"]
     assert hogwarts["id"] is None and hogwarts["match"] == "none"
@@ -46,7 +44,7 @@ def test_build_combines_matches_numbers_and_gpas():
 
 
 def test_override_replaces_automatic_match():
-    data, review = build(URLS, SCORECARD, {"hogwarts (Hogwarts)": 237011}, {})
+    data, review = build(URLS, SCORECARD, {"hogwarts (Hogwarts)": 237011})
     hogwarts = next(c for c in data["colleges"] if c["key"] == "hogwarts (Hogwarts)")
     assert (hogwarts["id"], hogwarts["match"]) == (237011, "override")
     assert "hogwarts (Hogwarts)" not in [row[0] for row in review]
@@ -55,7 +53,7 @@ def test_override_replaces_automatic_match():
 def test_built_data_loads_into_the_server_store(tmp_path):
     import json
 
-    data, _ = build(URLS, SCORECARD, {}, GPAS)
+    data, _ = build(URLS, SCORECARD, {})
     path = tmp_path / "colleges.json"
     path.write_text(json.dumps(data))
     store = CollegeStore.from_file(path)

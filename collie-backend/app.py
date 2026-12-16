@@ -148,22 +148,29 @@ def gpt_summary():
         admission_rate = found.admission_rate
         avg_sat = scoring.round_sat(found.sat_avg)
         avg_act = found.act_mid
-        collected_gpa = found.avg_gpa
     else:
         college_label = college.rsplit(" (", 1)[0]
-        admission_rate = avg_sat = avg_act = collected_gpa = None
+        admission_rate = avg_sat = avg_act = None
 
     unweighted_gpa = scoring.parse_gpa(user_stats.get("Unweighted GPA"))
     weighted_gpa = scoring.parse_gpa(user_stats.get("Weighted GPA"))
 
-    # No collected average GPA: estimate one from the school's selectivity.
-    college_avg_gpa = collected_gpa if collected_gpa is not None else scoring.estimate_average_gpa(admission_rate)
+    # There is no public source of colleges' average GPA, so estimate one from
+    # the school's selectivity and tell the model it is an estimate.
+    estimated_gpa = scoring.estimate_average_gpa(admission_rate)
 
-    gpa_choice = scoring.choose_gpa_for_comparison(college_avg_gpa, unweighted_gpa, weighted_gpa)
+    gpa_choice = scoring.choose_gpa_for_comparison(estimated_gpa, unweighted_gpa, weighted_gpa)
     if gpa_choice.drop_key:
         user_stats.pop(gpa_choice.drop_key, None)
     gpa_to_use = gpa_choice.label
-    college_gpa_text = college_avg_gpa if college_avg_gpa is not None else "not publicly available"
+    if estimated_gpa is None:
+        college_gpa_line = f"The average GPA at {college_label} is not publicly available.\n"
+    else:
+        college_gpa_line = (
+            f"No published average GPA is available for {college_label}. Based on its admission rate, "
+            f"admitted students typically have about a {estimated_gpa} GPA. This is an estimate, "
+            "so call it one if you mention it.\n"
+        )
 
     # Prepare SAT/ACT lines only if available
     sat_line = f"Average SAT score at {college_label} is {avg_sat}.\n" if avg_sat is not None else ""
@@ -177,10 +184,10 @@ def gpt_summary():
         f"Clubs: {clubs}\n"
         f"Intended major: {major}\n"
         f"The student has the following GPA(s): {gpa_to_use}.\n"
-        f"The average GPA at {college_label} is {college_gpa_text} (may be weighted or unweighted depending on source).\n"
+        f"{college_gpa_line}"
         f"{sat_line}{act_line}"
         "\nTake this into account. "
-        "If the college GPA is greater than 4.0, use the weighted GPA for comparison. "
+        "If the college's estimated GPA is greater than 4.0, use the weighted GPA for comparison. "
         "Otherwise, use the unweighted GPA. Mention only the GPA(s) that apply. Consider course rigor when relevant.\n"
         "Return ONLY a JSON object with keys: categoryRatings, overallScore, overallExplanation."
     )

@@ -1,3 +1,9 @@
+"""One-off script (2025) that built collegedata_urls.json, the app's college list.
+
+Kept for reference. It needs `pip install selenium` and Chrome, and CollegeData's
+pages have changed since, so it may need updating before it works again.
+"""
+
 import json
 import os
 import time
