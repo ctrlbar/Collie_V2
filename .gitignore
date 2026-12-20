@@ -22,3 +22,6 @@ venv/
 
 # Local app config (backend URL / app key)
 Collie AI/Secrets.plist
+
+# Data pipeline downloads (rebuilt by `python -m pipeline.scorecard`)
+collie-backend/pipeline/output/

@@ -1,0 +1,12 @@
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+tests/
+requirements-dev.txt
+.env
+.env.*
+pipeline/
+requirements-pipeline.txt

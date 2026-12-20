@@ -1,0 +1,258 @@
+{
+ "all_colleges": {
+  "status": 200,
+  "body": [
+   "stanford university (Stanford-University)",
+   "university of washington (University-of-Washington)",
+   "bethel university (Bethel-University)"
+  ],
+  "messages": null
+ },
+ "stats_found": {
+  "status": 200,
+  "body": {
+   "admission_rate": 0.43,
+   "average_act": 31,
+   "average_sat": 1380,
+   "college": "university of washington (University-of-Washington)",
+   "college_id": 236948,
+   "estimated_gpa_based_on_selectivity": 3.7,
+   "expected_class_rank_percentile": "top 30–40%",
+   "expected_num_aps": "3–5",
+   "message": "See your results below!",
+   "used_fallback_sat": false,
+   "user_stats": {
+    "SAT Score": "1400"
+   }
+  },
+  "messages": null
+ },
+ "stats_unmatched": {
+  "status": 404,
+  "body": {
+   "code": "not_found",
+   "error": "We don't have data for that college yet."
+  },
+  "messages": null
+ },
+ "stats_missing": {
+  "status": 400,
+  "body": {
+   "code": "bad_request",
+   "error": "Missing college name or user stats."
+  },
+  "messages": null
+ },
+ "summary_capped": {
+  "status": 200,
+  "body": {
+   "categoryRatings": [
+    {
+     "explanation": "...",
+     "score": 70,
+     "title": "Academics"
+    },
+    {
+     "explanation": "...",
+     "score": 70,
+     "title": "Extracurriculars"
+    },
+    {
+     "explanation": "...",
+     "score": 70,
+     "title": "Honors"
+    },
+    {
+     "explanation": "...",
+     "score": 70,
+     "title": "Uniqueness"
+    },
+    {
+     "explanation": "...",
+     "score": 70,
+     "title": "Impact"
+    }
+   ],
+   "college": "stanford university (Stanford-University)",
+   "overallExplanation": "Solid profile.",
+   "overallScore": 5
+  },
+  "messages": [
+   {
+    "role": "system",
+    "content": "You are Collie, an expert college advisor. Analyze the student's stats compared to their target college and provide a JSON object with these keys: \"categoryRatings\" (an array of objects, each with the keys: title, score (0-100), and explanation). Use exactly these titles for the categories: Academics, Extracurriculars, Honors, Uniqueness, and Impact. \"overallScore\" should be a number (0-100) representing overall admission chances, and \"overallExplanation\" should be a short summary of the overall chances. Compare the student's SAT and ACT scores against the college's average SAT and ACT scores and include that comparison in the Academics explanation. Return ONLY this JSON object, no extra text."
+   },
+   {
+    "role": "user",
+    "content": "Analyze the student's profile compared to the college 'Stanford University':\nStats: {'SAT Score': '1520', 'Weighted GPA': '4.4'}\nExtracurriculars: Robotics captain\nHonors: AP Scholar\nClubs: Math club\nIntended major: Computer Science\nThe student has the following GPA(s): Weighted GPA: 4.4 (on a 5.0 scale).\nNo published average GPA is available for Stanford University. Based on its admission rate, admitted students typically have about a 4.2 GPA. This is an estimate, so call it one if you mention it.\nAverage SAT score at Stanford University is 1540.\nAverage ACT score at Stanford University is 35.\n\nTake this into account. If the college's estimated GPA is greater than 4.0, use the weighted GPA for comparison. Otherwise, use the unweighted GPA. Mention only the GPA(s) that apply. Consider course rigor when relevant.\nReturn ONLY a JSON object with keys: categoryRatings, overallScore, overallExplanation."
+   }
+  ]
+ },
+ "summary_uw": {
+  "status": 200,
+  "body": {
+   "categoryRatings": [
+    {
+     "explanation": "...",
+     "score": 70,
+     "title": "Academics"
+    },
+    {
+     "explanation": "...",
+     "score": 70,
+     "title": "Extracurriculars"
+    },
+    {
+     "explanation": "...",
+     "score": 70,
+     "title": "Honors"
+    },
+    {
+     "explanation": "...",
+     "score": 70,
+     "title": "Uniqueness"
+    },
+    {
+     "explanation": "...",
+     "score": 70,
+     "title": "Impact"
+    }
+   ],
+   "college": "university of washington (University-of-Washington)",
+   "overallExplanation": "Solid profile.",
+   "overallScore": 80
+  },
+  "messages": [
+   {
+    "role": "system",
+    "content": "You are Collie, an expert college advisor. Analyze the student's stats compared to their target college and provide a JSON object with these keys: \"categoryRatings\" (an array of objects, each with the keys: title, score (0-100), and explanation). Use exactly these titles for the categories: Academics, Extracurriculars, Honors, Uniqueness, and Impact. \"overallScore\" should be a number (0-100) representing overall admission chances, and \"overallExplanation\" should be a short summary of the overall chances. Compare the student's SAT and ACT scores against the college's average SAT and ACT scores and include that comparison in the Academics explanation. Return ONLY this JSON object, no extra text."
+   },
+   {
+    "role": "user",
+    "content": "Analyze the student's profile compared to the college 'University of Washington-Seattle Campus':\nStats: {'SAT Score': '1520', 'Unweighted GPA': '3.9'}\nExtracurriculars: Robotics captain\nHonors: AP Scholar\nClubs: Math club\nIntended major: Computer Science\nThe student has the following GPA(s): Unweighted GPA: 3.9.\nNo published average GPA is available for University of Washington-Seattle Campus. Based on its admission rate, admitted students typically have about a 3.7 GPA. This is an estimate, so call it one if you mention it.\nAverage SAT score at University of Washington-Seattle Campus is 1380.\nAverage ACT score at University of Washington-Seattle Campus is 31.\n\nTake this into account. If the college's estimated GPA is greater than 4.0, use the weighted GPA for comparison. Otherwise, use the unweighted GPA. Mention only the GPA(s) that apply. Consider course rigor when relevant.\nReturn ONLY a JSON object with keys: categoryRatings, overallScore, overallExplanation."
+   }
+  ]
+ },
+ "summary_unknown": {
+  "status": 200,
+  "body": {
+   "categoryRatings": [
+    {
+     "explanation": "...",
+     "score": 70,
+     "title": "Academics"
+    },
+    {
+     "explanation": "...",
+     "score": 70,
+     "title": "Extracurriculars"
+    },
+    {
+     "explanation": "...",
+     "score": 70,
+     "title": "Honors"
+    },
+    {
+     "explanation": "...",
+     "score": 70,
+     "title": "Uniqueness"
+    },
+    {
+     "explanation": "...",
+     "score": 70,
+     "title": "Impact"
+    }
+   ],
+   "college": "unknown college (Unknown-College)",
+   "overallExplanation": "Solid profile.",
+   "overallScore": 80
+  },
+  "messages": [
+   {
+    "role": "system",
+    "content": "You are Collie, an expert college advisor. Analyze the student's stats compared to their target college and provide a JSON object with these keys: \"categoryRatings\" (an array of objects, each with the keys: title, score (0-100), and explanation). Use exactly these titles for the categories: Academics, Extracurriculars, Honors, Uniqueness, and Impact. \"overallScore\" should be a number (0-100) representing overall admission chances, and \"overallExplanation\" should be a short summary of the overall chances. Compare the student's SAT and ACT scores against the college's average SAT and ACT scores and include that comparison in the Academics explanation. Return ONLY this JSON object, no extra text."
+   },
+   {
+    "role": "user",
+    "content": "Analyze the student's profile compared to the college 'unknown college':\nStats: {'SAT Score': '1520', 'Unweighted GPA': '3.9', 'Weighted GPA': '4.4'}\nExtracurriculars: Robotics captain\nHonors: AP Scholar\nClubs: Math club\nIntended major: Computer Science\nThe student has the following GPA(s): Unweighted GPA: 3.9, Weighted GPA: 4.4.\nThe average GPA at unknown college is not publicly available.\n\nTake this into account. If the college's estimated GPA is greater than 4.0, use the weighted GPA for comparison. Otherwise, use the unweighted GPA. Mention only the GPA(s) that apply. Consider course rigor when relevant.\nReturn ONLY a JSON object with keys: categoryRatings, overallScore, overallExplanation."
+   }
+  ]
+ },
+ "summary_by_id": {
+  "status": 200,
+  "body": {
+   "categoryRatings": [
+    {
+     "explanation": "...",
+     "score": 70,
+     "title": "Academics"
+    },
+    {
+     "explanation": "...",
+     "score": 70,
+     "title": "Extracurriculars"
+    },
+    {
+     "explanation": "...",
+     "score": 70,
+     "title": "Honors"
+    },
+    {
+     "explanation": "...",
+     "score": 70,
+     "title": "Uniqueness"
+    },
+    {
+     "explanation": "...",
+     "score": 70,
+     "title": "Impact"
+    }
+   ],
+   "college": "anything",
+   "overallExplanation": "Solid profile.",
+   "overallScore": 80
+  },
+  "messages": [
+   {
+    "role": "system",
+    "content": "You are Collie, an expert college advisor. Analyze the student's stats compared to their target college and provide a JSON object with these keys: \"categoryRatings\" (an array of objects, each with the keys: title, score (0-100), and explanation). Use exactly these titles for the categories: Academics, Extracurriculars, Honors, Uniqueness, and Impact. \"overallScore\" should be a number (0-100) representing overall admission chances, and \"overallExplanation\" should be a short summary of the overall chances. Compare the student's SAT and ACT scores against the college's average SAT and ACT scores and include that comparison in the Academics explanation. Return ONLY this JSON object, no extra text."
+   },
+   {
+    "role": "user",
+    "content": "Analyze the student's profile compared to the college 'University of Washington-Seattle Campus':\nStats: {'SAT Score': '1520', 'Unweighted GPA': '3.9'}\nExtracurriculars: Robotics captain\nHonors: AP Scholar\nClubs: Math club\nIntended major: Computer Science\nThe student has the following GPA(s): Unweighted GPA: 3.9.\nNo published average GPA is available for University of Washington-Seattle Campus. Based on its admission rate, admitted students typically have about a 3.7 GPA. This is an estimate, so call it one if you mention it.\nAverage SAT score at University of Washington-Seattle Campus is 1380.\nAverage ACT score at University of Washington-Seattle Campus is 31.\n\nTake this into account. If the college's estimated GPA is greater than 4.0, use the weighted GPA for comparison. Otherwise, use the unweighted GPA. Mention only the GPA(s) that apply. Consider course rigor when relevant.\nReturn ONLY a JSON object with keys: categoryRatings, overallScore, overallExplanation."
+   }
+  ]
+ },
+ "summary_missing": {
+  "status": 400,
+  "body": {
+   "code": "bad_request",
+   "error": "Missing college or user_stats."
+  },
+  "messages": null
+ },
+ "advice": {
+  "status": 200,
+  "body": {
+   "advice": "Lead one project deeply."
+  },
+  "messages": [
+   {
+    "role": "system",
+    "content": "You are Collie, an expert college advisor chatbot. Answer user questions clearly and concisely. Respond ONLY with a JSON object containing a single key \"advice\" with the advice text as the value. Do NOT include any other text."
+   },
+   {
+    "role": "user",
+    "content": "College: Stanford University\nMajor: Computer Science\nStats: {'SAT Score': '1520', 'Unweighted GPA': '3.9', 'Weighted GPA': '4.4'}\nExtracurriculars: Robotics captain\nHonors: AP Scholar\nClubs: Math club\nQuestion: How do I stand out?\nRespond ONLY with a JSON object like {\"advice\": \"...\"}."
+   }
+  ]
+ },
+ "advice_missing": {
+  "status": 400,
+  "body": {
+   "code": "bad_request",
+   "error": "No question provided."
+  },
+  "messages": null
+ }
+}
